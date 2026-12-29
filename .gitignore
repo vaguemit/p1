@@ -1,0 +1,14 @@
+node_modules/
+.next/
+.next-preview/
+out/
+*.tsbuildinfo
+.env*
+.code-review-graph/
+.claude/
+blender/renders/
+blender/*.blend1
+.DS_Store
+
+# supplied 3D files: not ours to publish
+public/models/local/

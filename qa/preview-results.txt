@@ -1,0 +1,30 @@
+Full playback pass before final black hole adjustment
+house 4031332 bytes 0 errors 0 warnings
+truck 2222504 bytes 0 errors 0 warnings
+corn 26564 bytes 0 errors 0 warnings
+ring 3416064 bytes 0 errors 0 warnings
+ice 2555504 bytes 0 errors 0 warnings
+tars 56552 bytes 0 errors 0 warnings
+ranger 1499704 bytes 0 errors 0 warnings
+1 home low 960×540 { fps: 60, p95ms: 16.9 } drone, local/truck, local/house, local/corn
+2 earth low 960×540 { fps: 60, p95ms: 16.9 } local/truck, drone, local/corn
+3 launch low 960×540 { fps: 60, p95ms: 16.8 } 
+4 orbit low 960×540 { fps: 60, p95ms: 16.8 } local/ring
+5 wormhole low 960×540 { fps: 60, p95ms: 16.9 } 
+6 water low 960×540 { fps: 60, p95ms: 16.9 } local/tars, probe
+7 ice low 960×540 { fps: 60, p95ms: 16.9 } probe, local/ice
+8 blackhole low simulation { submissions: 120, fps: 48.3, p95ms: 33.6 } 
+9 tesseract low 960×540 { fps: 60, p95ms: 16.8 } tesseract
+10 tesseract low 960×540 { fps: 60, p95ms: 16.8 } tesseract
+Passed chapters, contact and reduced motion
+
+Final black hole retest after adjusting resolution response
+house 4031332 bytes 0 errors 0 warnings
+truck 2222504 bytes 0 errors 0 warnings
+corn 26564 bytes 0 errors 0 warnings
+ring 3416064 bytes 0 errors 0 warnings
+ice 2555504 bytes 0 errors 0 warnings
+tars 56552 bytes 0 errors 0 warnings
+ranger 1499704 bytes 0 errors 0 warnings
+8 blackhole low simulation { submissions: 120, fps: 60, p95ms: 16.9 } 
+Passed blackhole contact and reduced motion

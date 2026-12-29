@@ -1,0 +1,78 @@
+// Optional QA dependencies only. See JOURNEY.md.
+const { chromium } = require("playwright-core");
+const validator = require("gltf-validator");
+const fs = require("node:fs");
+const assert = require("node:assert/strict");
+const url = process.argv[2] || "http://127.0.0.1:3215/";
+const chapters = [
+  ["home", "house", "truck", "corn"], ["earth", "truck", "corn"],
+  ["launch"], ["orbit", "ring"], ["wormhole"], ["water", "tars"],
+  ["ice", "ice"], ["blackhole"], ["tesseract"], ["tesseract"],
+];
+
+async function run() {
+  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger"]) {
+    const bytes = fs.readFileSync("public/models/local/" + id + ".glb");
+    const { issues } = await validator.validateBytes(new Uint8Array(bytes));
+    console.log(id, bytes.length, "bytes", issues.numErrors, "errors", issues.numWarnings, "warnings");
+    assert.equal(issues.numErrors, 0, id);
+    assert.equal(issues.numWarnings, 0, id);
+  }
+  const browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
+  try {
+    const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const errors = [];
+    page.on("request", r => {
+      if (r.url().includes("/img/cornfield.webp")) errors.push("Unexpected photo in live chase");
+    });
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
+    page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+    await page.goto(url + "?motion=1&debug=1&tier=low");
+    page.setDefaultTimeout(90000);
+    const buttons = page.locator(".rail button");
+    await buttons.first().waitFor();
+    assert.equal(await buttons.count(), chapters.length);
+    const focus = process.argv[3];
+    if (focus) assert.ok(chapters.some(([id]) => id === focus));
+    for (const [index, [act, ...assets]] of chapters.entries()) {
+      if (focus && focus !== act) continue;
+      await buttons.nth(index).click();
+      await page.waitForFunction(([act, index]) => {
+        const text = document.querySelector(".debug-panel output")?.textContent || "";
+        return document.querySelectorAll(".rail button")[index]?.getAttribute("aria-current") === "step"
+          && text.startsWith(act + " ·") && (index !== 9 || /p 0\.4/.test(text));
+      }, [act, index], { timeout: 60000 });
+      const timing = await page.evaluate(async () => {
+        const next = () => new Promise(resolve => requestAnimationFrame(resolve));
+        for (let i = 0; i < 90; i++) await next();
+        const frames = [];
+        let last = await next();
+        const hole = document.querySelector(".bh canvas[data-render-count]");
+        const initial = Number(hole?.dataset.renderCount);
+        for (let i = 0; i < 120; i++) {
+          const now = await next();
+          frames.push(now-last);
+          last = now;
+        }
+        const mean = frames.reduce((sum, ms) => sum+ms,0) / frames.length;
+        return { ...(hole ? { submissions: Number(hole.dataset.renderCount)-initial } : {}), fps: +(1000 / mean).toFixed(1), p95ms: +frames.sort((a,b) => a-b)[113].toFixed(1) };
+      });
+      if (act === "blackhole") assert.ok(timing.submissions >= 118, "Black hole missed refresh callbacks");
+      const stats = await page.locator(".debug-panel output").innerText();
+      console.log(index + 1, stats.split(" · ").slice(0,3).join(" "), timing, stats.split(" · ").slice(7).join(", "));
+      for (const id of assets) assert.ok(stats.includes("local/" + id), id);
+      if (act === "water" || act === "ice") assert.ok(stats.includes("probe") && !stats.includes("local/ranger"));
+      if (act !== "blackhole") assert.equal(await page.locator(".host canvas").count(), 1);
+    }
+    await page.getByRole("button", { name: "Contact", exact: true }).click();
+    await page.getByRole("heading", { name: "Skills and contact" }).waitFor();
+    await page.goto(url + "?still=1");
+    await page.locator(".still").waitFor();
+    assert.deepEqual(errors, []);
+    console.log("Passed", focus || "chapters", "contact and reduced motion");
+  } finally {
+    await browser.close();
+  }
+}
+run().catch(error => { console.error(error); process.exitCode = 1; });

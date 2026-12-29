@@ -1,0 +1,439 @@
+/** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
+import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import type { ActFactory } from "@/stage/types";
+import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, disposeAll, ramp, rng, window4 } from "./kit";
+import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weather } from "./effects";
+
+const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
+const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, red = 0x724735;
+
+// One draw per moving assembly. Shapes use metres and elevations above the nozzle exit.
+function assembly() {
+  const parts: THREE.BufferGeometry[] = [];
+  function part(g: THREE.BufferGeometry, tint: number, ...[x,y,z]: [number,number,number]) {
+    const c = new THREE.Color(tint);
+    const colors = new THREE.BufferAttribute(new Float32Array(g.getAttribute("position").count * 3), 3);
+    for (let i = 0; i < colors.count; ++i) colors.setXYZ(i, c.r, c.g, c.b);
+    parts.push(g.translate(x,y,z).setAttribute("color", colors));
+  }
+  function box(...[x,y,z,w,h,d,color,angle=0]: [number,number,number,number,number,number,number,number?]) {
+    part(new THREE.BoxGeometry(w,h,d).rotateZ(angle), color, x,y,z);
+  }
+  function tube(...[x,y,z,r,h,color,top=r]: [number,number,number,number,number,number,number?]) {
+    part(new THREE.CylinderGeometry(top,r,h,r>1.2?40:12),color,x,y+h*.5,z);
+  }
+  function build() {
+    const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: .54, metalness: .14,
+    }));
+    parts.forEach(g => g.dispose());
+    parts.length = 0;
+    mesh.castShadow = mesh.receiveShadow = true;
+    return mesh;
+  }
+  return { part, box, tube, build };
+}
+
+function vehicle() {
+  const { tube, part, build } = assembly();
+  // Continuous load path, flared thrust skirt and a stepped crew adapter.
+  tube(0,2,0,4.45,2.7,iron,4.15);
+  tube(0,4.7,0,4.15,22.1,chalk);
+  tube(0,26.8,0,4.15,3.5,dark);
+  tube(0,30.3,0,4.15,14.7,0xf3f1ec);
+  tube(0,45,0,4.15,4.6,chalk,2.82);
+  tube(0,49.6,0,2.82,1.25,dark);
+  tube(0,50.85,0,2.82,7.6,chalk);
+  tube(0,58.45,0,2.82,2.9,0xcfcbc4,2.19);
+  tube(0,61.35,0,2.19,2.8,steel);
+  tube(0,64.15,0,2.19,.52,dark);
+  tube(0,64.67,0,2.19,3.73,chalk,.64);
+  tube(0,68.4,0,.64,.4,iron,.5);
+  tube(0,71.3,0,.42,3.34,chalk,.36);
+  tube(0,74.64,0,.36,1.4,steel,.034);
+  for (let i=0;i<4;i++) {
+    const angle=i*Math.PI/2;
+    // Narrow escape-tower struts, wiring raceways, optical roll markings.
+    part(new THREE.BoxGeometry(.08,2.55,.08).rotateX(-.086).translate(0,0,.43).rotateY(angle),iron,0,70.05,0);
+    part(new THREE.BoxGeometry(.18,39,.13).translate(0,0,4.17).rotateY(angle+.68),steel,0,24.6,0);
+    for (const [y,h,w] of [[4.7,8.3,.58],[23.7,3.1,.44],[40.9,4.1,.74]] as const) {
+      part(new THREE.CylinderGeometry(4.176,4.176,h,10,1,true,angle-w*.5,w),dark,0,y+h*.5,0);
+    }
+  }
+  // Corrugated reinforcement around the stage coupling.
+  for(let i=0;i<80;i++)
+    part(new THREE.BoxGeometry(.086,3.28,.08).translate(0,0,4.155).rotateY(i*Math.PI/40),iron,0,28.54,0);
+  for (const y of [4.7,5.1,13,24.2,26.64,30.3,30.66,40.8,44.83])
+    tube(0,y,0,4.21,.12,steel);
+  for(const y of [50.85,56,58.32])tube(0,y,0,2.86,.10,steel);
+  for(const x of [-1.68,1.68])for(const z of [-1.68,1.68]){
+    tube(x,0,z,1.47,1.81,dark,.6);
+    tube(x,1.81,z,.6,.24,steel);
+    for(let j=0;j<5;j++)tube(x,j*.29,z,1.5-j*.139,.065,steel);
+  }
+  return build();
+}
+
+function facility() {
+  const { box, part, tube, build } = assembly();
+  box(0,-.6,0,840,1.2,840,0x615f5c);
+  // Slotted deck, clear underneath the engines.
+  for(const s of [-1,1]) {
+    box(0,6,s*5,40,2,4,iron);
+    box(0,6.9,s*5,40,.28,4,steel);
+    for(let i=-18;i<=18;i+=4) box(i,2.5,s*5,1,5,2,iron);
+    box(s*12,3.5,0,10,7,6,iron);
+    box(s*5.9,7,0,2.6,3,2,iron);
+    box(s*4.45,8.7,0,1.25,3.6,2,dark);
+  }
+  for(const x of [-17,-11]) for(const z of [-5,1])box(x,35,z,.44,70,.44,red);
+  for(let i=0;i<11;i++){
+    const y=7+i*5.6;
+    box(-14,y,-2,7.2,.46,7.2,iron);
+    box(-14,y+1.18,1.5,7.2,.083,.1,steel);
+    for(let x=-17;x<=-11;x+=2) box(x,y+.6,1.5,.1,1.2,.1,steel);
+    for(const a of [-1,1]){
+      box(-14,y+2.8,1,.22,8.13,.22,red,.82*a);
+      part(new THREE.BoxGeometry(.22,8.13,.22).rotateX(.82*a),iron,-17,y+2.8,-2);
+    }
+    if(i%3===1)box(-14,y+1.8,-2,5.8,3.5,5,steel);
+  }
+  for (let i=0;i<4;i++) tube(-17.6+i*.5,0,1.9,.17,65,i%2?iron:steel);
+  tube(-14,63,-2,.32,14,chalk,.09);
+  box(-11,69,-2,14,.54,.64,red);
+  box(-16,68.6,-2,3,1.3,1.5,iron);
+  const pad=build();
+
+  // Swing arms pivot back away from the stack before ignition.
+  for(const y of [20,34,48,57]){
+    const l=y<57?6.32:7.54;
+    box(l/2,y,0,l,1,1.7,iron);
+    box(l/2,y+.65,0,l,.22,2,chalk);
+    box(l*.45,y-1,0,l,.34,.65,red,.33);
+    box(l-.3,y+.45,0,1,1.6,2,steel);
+  }
+  const arms=build();
+  arms.position.set(-10.75,0,-1);
+  const random=rng(81);
+  for (let i=0;i<48;i++) {
+    const h=1+random()**3*5;
+    const x=(random()-.5)*520,z=-140-random()*140;
+    tube(x,0,z,3.5,h,steel);
+    tube(x,h,z,3.5,1.25,chalk,.34);
+  }
+  for(const x of [-77,49,86]){
+    part(new THREE.SphereGeometry(8,24,16),chalk,x,10,-48);
+    for(const j of [-5,5])box(x+j,3,-46,.8,6,.8,iron);
+    tube(x,18,-48,.36,2,steel);
+    box(x,2,-41,28,.4,.4,steel);
+  }
+  for(const x of [-45,34]){
+    for(const j of [-1,1])box(x,23,-30,.32,46,.32,steel,j*.045);
+    for(let i=0;i<11;i++)box(x,2+i*4,-30,.16,5,.18,steel,(i%2?1:-1)*(.84-i*.073));
+    tube(x,46,-30,.23,12,chalk,.06);
+  }
+  const distance=build();
+  distance.castShadow=false;
+  for(const x of [-45,34])tube(x,58,-30,.25,.5,chalk);
+  tube(-14,77,-2,.22,.38,chalk);
+  for(let y=10;y<62;y+=11.2)box(-11,y,1,.38,.38,.38,chalk);
+  const lamps=build();
+  lamps.material.emissive.setRGB(8,.78,.22);
+  lamps.castShadow=false;
+  return {pad,arms,distance,lamps};
+}
+
+export const createLaunch: ActFactory = (canvas,tier) => {
+  const renderer=makeRenderer(canvas,tier), grade=new Grade(renderer,tier);
+  const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(40,1,.5,1800);
+  const rocket=vehicle(), {pad,arms,distance,lamps}=facility();
+  scene.add(rocket,pad,arms,distance,lamps);
+  scene.fog=new THREE.Fog(0xd5c6b5,86,310);
+  rocket.material.fog=false;
+  const key=new THREE.DirectionalLight(0xffe6cb,4.1);
+  key.position.set(78,61,-21);
+  key.target.position.set(0,30,0);
+  const light=new THREE.PointLight(0xff882b,0,54);
+  light.position.set(0,-2,1);
+  rocket.add(light);
+  scene.add(key,key.target,new THREE.HemisphereLight(0xcbdfff,0x947358,.62));
+  renderer.shadowMap.enabled=key.castShadow=tier.name==="high";
+  renderer.shadowMap.type=THREE.PCFShadowMap;
+  Object.assign(key.shadow.camera,{left:-44,right:44,top:44,bottom:-44,near:1,far:170});
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.mapSize.set(1024,1024);
+  key.shadow.normalBias=.06;
+  const u={time:{value:0},fire:{value:0},space:{value:0},lift:{value:0},tSmoke:{value:null as THREE.Texture|null}};
+  const frost={value:1}, heat={value:0}, uGo={value:0};
+  // Fuel at minus 180 freezes the damp air onto the tanks; ignition sheds it and blackens the skirt.
+  const skin=(m:THREE.MeshStandardMaterial,name:string,body:string)=>weather(m,name,{frost,heat,time:u.time},body);
+  rocket.material=skin(tier.name==="low"?rocket.material:coated(rocket.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
+    float metal=smoothstep(.12,.2,vColor.r)*(1.-smoothstep(.45,.6,vColor.r));
+    metalnessFactor=mix(.02,.88,metal); roughnessFactor=mix(.5,.36,metal);
+    float ring=atan(vAt.x,vAt.z), streak=fbm(vec2(ring*17.,vAt.y*.22)), fleck=grime(vAt*1.9,face);
+    // panel seams, and paint worn back to metal along them
+    vec2 seam=abs(fract(vec2(ring*3.8197,vAt.y*.27))-.5); float line=smoothstep(.485,.496,max(seam.x,seam.y))*step(4.7,vAt.y)*step(vAt.y,61.);
+    float chip=smoothstep(.60,.72,fleck+line*.16);
+    diffuseColor.rgb*=1.-.34*line; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.36,.37,.38),chip*.55*(1.-metal)); metalnessFactor=mix(metalnessFactor,.8,chip*.5);
+    // rain and fuel stains running down the skin
+    diffuseColor.rgb*=1.-.20*smoothstep(.45,.8,streak);
+    // frost over the cold tanks, thinning in patches as it lets go
+    float cold=max(smoothstep(5.,7.,vAt.y)*smoothstep(24.6,23.,vAt.y),smoothstep(31.,33.,vAt.y)*smoothstep(44.6,42.,vAt.y));
+    float ice=cold*smoothstep(.0,.16,frost*1.05-(.25+.75*fbm(vec2(ring*5.,vAt.y*.55-time*.004))));
+    float grain=vn(vec2(ring*90.,vAt.y*21.));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.91,.96)*(.80+.14*grain),ice*.8); roughnessFactor=mix(roughnessFactor,.78,ice); metalnessFactor*=1.-ice;
+    normal=rough3(normal,ice*(.004*grain+.03*streak));
+    // soot licking up from the engines, and bells glowing at the temperature of the metal
+    float soot=heat*smoothstep(17.,1.5,vAt.y+streak*9.-3.);
+    diffuseColor.rgb*=1.-.86*soot; roughnessFactor=mix(roughnessFactor,.94,soot); metalnessFactor*=1.-soot;
+    totalEmissiveRadiance+=blackbody(mix(300.,1650.,heat*smoothstep(1.9,.0,vAt.y)*(.86+.2*fleck)));
+  `) as typeof rocket.material;
+  const steelwork="float rust=smoothstep(.52,.80,grime(vAt*.42,face)+.2*fbm(vAt.xy*vec2(3.,.35))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.082,.035)*(.6+.8*vn(vAt.xy*9.+vAt.z)),rust*.42); metalnessFactor=mix(.45,.04,rust); roughnessFactor=mix(.48,.92,rust);";
+  skin(pad.material,"pad",steelwork+`
+    if(vWorld.y<.02&&up>.5){ // the apron: slabs with open joints, puddles left by the water system, a burn around the trench
+      vec2 q=vWorld.xz, joint=abs(fract(q/7.5)-.5); float gap=smoothstep(.488,.497,max(joint.x,joint.y)), wide=fbm(q*.055), fine=fbm(q*1.7), r=length(q*vec2(.8,1.));
+      float pool=smoothstep(.50,.62,wide+.12*fine)*smoothstep(150.,50.,r)*(1.-heat*smoothstep(60.,18.,r));
+      diffuseColor.rgb=vec3(.27,.262,.25)*(.62+.6*fine)*(1.-.5*gap); metalnessFactor=0.; roughnessFactor=mix(.88,.07,pool); diffuseColor.rgb*=1.-.55*pool;
+      float ripple=vn(q*3.1+time*1.7)+vn(q*5.3-time*2.3); normal=rough3(normal,mix(fine*.05-gap*.04,ripple*.004*(1.+5.*heat),pool));
+      float burn=smoothstep(46.,6.,r+22.*wide)*(.35+.65*heat); diffuseColor.rgb*=1.-.8*burn;
+    }`);
+  skin(arms.material,"arms",steelwork);
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(1,32,16),new THREE.ShaderMaterial({
+    uniforms:u,side:THREE.BackSide,depthWrite:false,
+    vertexShader:`varying vec3 dir;
+      void main(){dir=position;vec4 c=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=c.xyww;}`,
+    fragmentShader:`#define OCT ${tier.name==="low"?3:5}
+      ${NOISE}${STARS}
+      uniform float time,space;varying vec3 dir;
+      void main(){
+        vec3 d=normalize(dir);
+        float h=max(0.,d.y);
+        vec2 q=d.xz/(h+.14);
+        float n=fbm(q*vec2(1.3,2.2)+time*.007);
+        float m=fbm(q*2.1+n*.77-time*.004);
+        float glow=max(dot(d,normalize(vec3(.18,.093,-1.))),0.);
+        vec3 c=mix(vec3(.045,.113,.184),vec3(.78,.66,.54),exp(-h*5.));
+        vec3 cloud=mix(vec3(.18,.19,.24),vec3(1.04,.91,.77),smoothstep(.24,.77,m));
+        c=mix(c,cloud,.86*smoothstep(.33,.69,n+.24*(m-.5))*smoothstep(0.,.12,h));
+        c+=vec3(1.,.64,.33)*(pow(glow,46.)*.66+pow(glow,290.)*.95+smoothstep(.99989,.99994,glow)*8.)*(1.-smoothstep(.44,.74,n));
+        vec3 night=vec3(.001,.002,.008)+vec3(.72,.85,1.)*star(d,95.);
+        gl_FragColor=vec4(mix(c,night,space),1.);
+        ${tone}
+      }`,
+  }));
+  sky.frustumCulled=false;
+  // Drawn after the solid things, so it is only shaded where it shows.
+  sky.renderOrder=10;
+  scene.add(sky);
+
+  // Continuous turbulent streams. No sprite recycling in the nozzle region.
+  const jets = new THREE.Group();
+  rocket.add(jets);
+  for(const x of [-1.68,1.68]){
+    const width=1.72;
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({
+      uniforms:{...u,width:{value:width},phase:{value:x}},
+      transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
+      vertexShader:`uniform float fire,width,lift;
+        varying vec2 q;
+        void main(){
+          float v=1.-uv.y;
+          q=vec2(position.x*2.,v);
+          vec3 pos=vec3(position.x*width*9.,-v*fire*min(77.,lift+8.5),0.);
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
+        }`,
+      fragmentShader:`#define OCT 3
+        ${NOISE}
+        uniform float time,fire,phase,lift;varying vec2 q;
+        void main(){
+          float y=q.y;
+          float flow=y*min(1.,(lift+8.5)/77.);
+          float n=fbm(vec2(q.x*4.+phase,flow*8.-time*2.3));
+          float x=abs(q.x+(n-.5)*(.03+flow*.66));
+          float w=.22+flow*.46+.036*sin(flow*48.)*exp(-flow*6.);
+          float hot=exp(-x*x/(w*w)*1.7);
+          float fade=(1.-smoothstep(.23,.98,flow+.18*(n-.5)))*fire;
+          vec3 c=mix(vec3(2.8,.6,.08),vec3(10.,6.9,4.5),hot*exp(-flow*4.));
+          gl_FragColor=vec4(c,fade*(hot+.26*exp(-x*x*4.))*(.58+.66*n));
+          ${tone}
+        }`,
+    }));
+    mesh.position.set(x,0,1.68);
+    mesh.frustumCulled=false;
+    mesh.renderOrder=2;
+    mesh.material.forceSinglePass=true;
+    jets.add(mesh);
+  }
+
+  // Instanced steam billows flow down the flame trench before rising into the wind.
+  const count=tier.name==="low"?72:146, random=rng(932);
+  const geo=new THREE.PlaneGeometry(1,1);
+  geo.setAttribute("seed",new THREE.InstancedBufferAttribute(Float32Array.from({length:count*4},random),4));
+  const steam=new THREE.InstancedMesh(geo,new THREE.ShaderMaterial({
+    uniforms:u,transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform float time,fire,lift;
+      attribute vec4 seed; varying vec2 coord; varying vec3 state;
+      void main(){
+        float a=seed.y*6.283185;
+        float age=fract(seed.x+time*.078);
+        float spread=(1.-pow(1.-age,2.))*fire;
+        vec3 center=vec3(cos(a)*spread*(35.+seed.z*35.)+age*9.,
+          3.+age*age*seed.w*31.*fire,sin(a)*spread*26.);
+        float size=(10.+age*27.)*fire;
+        vec4 eye=modelViewMatrix*vec4(center,1.);
+        eye.xy+=position.xy*size;
+        coord=uv*2.-1.;
+        state=vec3(age,seed.w,seed.z);
+        gl_Position=projectionMatrix*eye;
+      }`,
+    fragmentShader:`#define OCT 3
+      ${NOISE}${SMOKE}${BLACKBODY}
+      varying vec2 coord; varying vec3 state; uniform float time,fire,lift;
+      void main(){
+        float r=dot(coord,coord), age=state.x;
+        if(r>=1.) discard;
+        // Each cloud plays the simulated plume from its own moment on, turned its own way, frayed by finer noise.
+        float turn=(state.y-.5)*1.5; vec2 q=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*coord;
+        float n=fbm(coord*3.1+state.yz*41.+time*.17);
+        q+=(n-.5)*.24*smoothstep(1.,.3,r); if(state.z>.5) q.x=-q.x;
+        vec3 s=smoke(q*.5+.5,.16+.84*fract(age*.9+state.y*.12));
+        float mask=smoothstep(.04,.62,s.g*(.62+.8*n))*smoothstep(1.,.55,r)*smoothstep(0.,.06,age)*(1.-smoothstep(.61,1.,age));
+        float light=smoothstep(.22,1.05,s.r*.8+(n-.5)*.75+.12+coord.y*.26+coord.x*.16), rim=(1.-s.g)*max(0.,coord.x+.64*coord.y);
+        vec3 c=mix(vec3(.105,.118,.145),vec3(1.12,.96,.78),light)+vec3(.88,.62,.4)*rim*.55;
+        // the fire inside shows while a cloud is young and close
+        c+=blackbody(1500.+700.*s.b)*(.5+s.b)*1.5*exp(-age*4.6-lift*.038);
+        gl_FragColor=vec4(c,mask*.86*fire);
+        ${tone}
+      }`,
+  }),count);
+  steam.frustumCulled=false;
+  steam.renderOrder=1;
+  scene.add(steam);
+  // ---------- boil-off: cold vapour rolling off the vents until the engines light ----------
+  const vents=new THREE.InstancedMesh(geo.clone(),new THREE.ShaderMaterial({
+    uniforms:{...u,frost},transparent:true,depthWrite:false,
+    vertexShader:`uniform float time,frost; attribute vec4 seed; varying vec2 coord; varying vec3 state;
+      void main(){ float age=fract(seed.x+time*.11), level=seed.y<.5?41.:22.5; vec3 c=vec3(3.6+age*13.*(.6+seed.z*.6),level-age*age*13.+(seed.w-.5)*1.2,2.6+age*3.5*(seed.z-.3));
+        vec4 e=modelViewMatrix*vec4(c,1.); e.xy+=position.xy*(1.6+age*8.); coord=uv*2.-1.; state=vec3(age,seed.w,frost); gl_Position=frost>.01?projectionMatrix*e:vec4(2.,2.,2.,1.); }`,
+    fragmentShader:`#define OCT 3
+      ${NOISE}${SMOKE} varying vec2 coord; varying vec3 state;
+      void main(){ vec3 s=smoke(coord*.5+.5,.45+.5*state.x); float a=s.g*smoothstep(1.,.4,dot(coord,coord))*smoothstep(0.,.08,state.x)*pow(1.-state.x,1.5)*state.z; gl_FragColor=vec4(mix(vec3(.42,.48,.57),vec3(1.1,1.04,.96),s.r),a*.55); ${tone} }`,
+  }),tier.name==="low"?14:30);
+  vents.frustumCulled=false; vents.renderOrder=1; rocket.add(vents);
+
+  // ---------- sheets of frost breaking off the tanks and tumbling down the skin ----------
+  const flakes=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({
+    uniforms:{...u,uShed:{value:0}},side:THREE.DoubleSide,
+    vertexShader:`uniform float time,uShed; attribute vec4 seed; varying float glint;
+      void main(){ float age=fract(seed.x+time*(.42+.2*seed.w)), a=seed.y*6.283, top=seed.z<.4?24.:44.; float y=top-seed.w*12.-age*age*30., out_=4.3+age*(1.+3.*seed.w);
+        float s=(.16+.62*seed.w*seed.w)*step(seed.z*.98,uShed)*smoothstep(1.,.75,age); vec3 q=position*s; float r=time*(3.+6.*seed.y)+seed.x*20.;
+        q.xz=mat2(cos(r),sin(r),-sin(r),cos(r))*q.xz; q.yz=mat2(cos(r*.7),sin(r*.7),-sin(r*.7),cos(r*.7))*q.yz; glint=.55+.45*sin(r*1.7);
+        gl_Position=uShed>0.?projectionMatrix*modelViewMatrix*vec4(q+vec3(cos(a)*out_,y,sin(a)*out_),1.):vec4(2.,2.,2.,1.); }`,
+    fragmentShader:`varying float glint; void main(){ gl_FragColor=vec4(mix(vec3(.42,.50,.60),vec3(1.25,1.2,1.12),glint),1.); ${tone} }`,
+  }),Math.round(320*tier.density));
+  flakes.geometry.setAttribute("seed",new THREE.InstancedBufferAttribute(Float32Array.from({length:flakes.count*4},random),4));
+  flakes.frustumCulled=false; rocket.add(flakes);
+  const shed=(flakes.material as THREE.ShaderMaterial).uniforms.uShed!;
+
+  // ---------- igniters: showers of sparks across the bells, then debris thrown out by the blast ----------
+  const burst=sparks(Math.round(520*tier.density),{uT:u.time,uGo},{life:1.6,size:.16,floor:.15,
+    from:"vec3((s.x<.5?-7.5:7.5),9.2+s.y,3.2+s.z*1.5)",push:"vec3((s.x<.5?1.:-1.)*(7.+13.*s.w),2.+7.*s.y,3.+(s.z-.3)*12.)"});
+  burst.renderOrder=3; scene.add(burst);
+
+  // ---------- umbilicals: they let go one after another and swing back against the tower ----------
+  const lines=new Ropes(4,15,.11,new THREE.MeshStandardMaterial({color:0x24262a,roughness:.7}));
+  scene.add(lines.mesh);
+  const from=new THREE.Vector3(), plug=new THREE.Vector3();
+  const heights=[21,35,49,58];
+  const ends=(i:number)=>{
+    const a=arms.rotation.y, l=i<3?5.4:6.6, c=Math.cos(a), s=Math.sin(a);
+    from.set(-10.75+l*c,heights[i]!+.4,-1-l*s);
+    plug.set(i<3?-4.1:-2.9,rocket.position.y+heights[i]!-9.6,.6);
+  };
+  const wind=(at:THREE.Vector3,out:THREE.Vector3)=>{
+    const k=1.2+u.fire.value*46*Math.exp(-at.y*.03);
+    out.set(-k*(.6+.4*Math.sin(u.time.value*3.1+at.y*.2)),u.fire.value*7*Math.sin(u.time.value*11+at.y),k*.5*Math.sin(u.time.value*4.3+at.y*.31));
+  };
+  const nozzle=new THREE.Vector3(), trail=new THREE.Vector3(), sunAt=new THREE.Vector3(.18,.093,-1).normalize();
+
+  const rail=new Rail([
+    {p:0,pos:[32,2.4,94],at:[-5,38,0],fov:53},
+    {p:.19,pos:[21,2,87],at:[-4,37,0],fov:57},
+    {p:.36,pos:[9,-7,88],at:[-2,33,0],fov:57},
+    {p:.55,pos:[-11,-31,97],at:[0,27,0],fov:51},
+    {p:.76,pos:[-29,-60,117],at:[1,21,0],fov:44,roll:.025},
+    {p:1,pos:[-52,-152,223],at:[5,17,0],fov:33,roll:.11},
+  ]);
+  grade.movers=[{body:rocket,r:90}];
+  grade.reach=2.6;
+  grade.sun=key.position.clone().sub(key.target.position).normalize();
+  let p=0;
+  return {
+    async load(report){
+      u.tSmoke.value=await loadSmoke();
+      report(.4);
+      // Light from the sky and the sunlit apron, for the metal to reflect.
+      const around=new THREE.Scene(), ball=new THREE.Mesh(new THREE.SphereGeometry(20,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,toneMapped:false,
+        vertexShader:"varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
+        fragmentShader:"varying vec3 d; void main(){ vec3 n=normalize(d); vec3 c=n.y>0.?mix(vec3(.80,.67,.54),vec3(.16,.24,.36),pow(n.y,.5)):vec3(.27,.22,.18); c+=vec3(5.,3.7,2.4)*pow(max(dot(n,normalize(vec3(78.,30.,-21.))),0.),60.); gl_FragColor=vec4(c,1.); }"}));
+      around.add(ball);
+      await lightFrom(renderer,scene,around,.02);
+      ball.geometry.dispose();
+      heights.forEach((_,i)=>{ends(i);lines.add(from,plug,1.22);});
+      lines.settle(wind);
+      rail.apply(cam,0);
+      await grade.warm(scene,cam);
+      report(1);
+    },
+    setProgress(x){p=x;},
+    resize(w,h){
+      renderer.setSize(w,h,false);
+      grade.resize(w,h);
+      cam.aspect=w/h;
+      cam.updateProjectionMatrix();
+    },
+    frame(dt,t){
+      const lift=760*Math.max(0,p-.215)**2, fire=ramp(p,.085,.226);
+      u.time.value=t;
+      u.lift.value=lift;
+      u.fire.value=fire;
+      u.space.value=ramp(p,.58,.998);
+      arms.rotation.y=1.48*ramp(p,.015,.195);
+      rocket.position.y=8.5+lift;
+      rocket.rotation.z=-.32*ramp(p,.65,1);
+      light.intensity=fire*2120;
+      jets.visible=fire>0;
+      steam.visible=fire>0 && lift<185;
+      pad.visible=distance.visible=lamps.visible=arms.visible=lift<205;
+      // The skirt stays black and hot; the frost is gone before the tower clears.
+      heat.value=ramp(p,.09,.24)*(1-.55*ramp(p,.7,1));
+      frost.value=1-ramp(p,.10,.30);
+      shed.value=window4(p,.07,.13,.24,.36);
+      flakes.visible=shed.value>.01;
+      vents.visible=frost.value>.01;
+      uGo.value=window4(p,.045,.075,.15,.24);
+      burst.visible=uGo.value>.001;
+      lines.mesh.visible=lift<205;
+      lines.list.forEach((r,i)=>{ends(i);r.a.copy(from);r.b.copy(plug);r.held=1-ramp(p,.03+i*.012,.04+i*.012);});
+      if(lines.mesh.visible) lines.step(dt,wind);
+      const load=fire*(1-.8*ramp(p,.3,.62)), s=shake(t,load,.0075);
+      rail.apply(cam,p,s);
+      punch(cam,3.2*window4(p,.10,.17,.22,.36),s.roll);
+      cam.position.y+=lift;
+      cam.updateMatrixWorld();
+      grade.haze(0,cam,nozzle.set(0,rocket.position.y-9,0),[9,fire*2.2]);
+      grade.haze(1,cam,trail.set(0,Math.max(4,rocket.position.y-27),0),[17,fire*2]);
+      grade.shine(cam,sunAt,.03*(1-u.space.value),.03);
+      grade.u.uExposure!.value=.84;
+      grade.u.uBloom!.value=.21;
+      grade.u.uFocus!.value=cam.position.distanceTo(rocket.position);
+      grade.u.uAperture!.value=.16;
+      grade.u.uGrain!.value=.006;
+      grade.u.uHalation!.value=.09;
+      grade.render(scene,cam,t);
+    },
+    dispose(){grade.dispose();disposeAll(renderer,scene);},
+  };
+};

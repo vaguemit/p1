@@ -1,0 +1,32 @@
+{
+  "name": "mit-portfolio",
+  "version": "0.1.0",
+  "author": "vaguemit",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -p 3210",
+    "build": "next build",
+    "start": "next start -p 3210",
+    "type-check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "gl-matrix": "^3.4.4",
+    "lucide-react": "^0.344.0",
+    "next": "14.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "three": "^0.183.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.37",
+    "@types/react": "^18.3.28",
+    "@types/react-dom": "^18.3.7",
+    "@types/three": "^0.183.1",
+    "@webgpu/types": "^0.1.69",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "14.1.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.18"
+  }
+}

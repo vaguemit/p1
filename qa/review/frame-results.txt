@@ -1,0 +1,11 @@
+01-home | 60 frames | mean luma 140.74 | max change 8.62 | dark [] | flagged [] | duplicate 0
+02-earth | 60 frames | mean luma 122.72 | max change 19.36 | dark [] | flagged [] | duplicate 0
+03-launch | 60 frames | mean luma 139.39 | max change 11.24 | dark [] | flagged [] | duplicate 0
+04-orbit | 60 frames | mean luma 39.57 | max change 11.67 | dark [] | flagged [] | duplicate 0
+05-wormhole | 60 frames | mean luma 28.05 | max change 23.36 | dark [] | flagged [] | duplicate 0
+06-water | 60 frames | mean luma 146.69 | max change 87.47 | dark [] | flagged [57, 59] | duplicate 0
+07-ice | 60 frames | mean luma 166.69 | max change 62.95 | dark [] | flagged [58, 59] | duplicate 0
+08-blackhole | 60 frames | mean luma 46.52 | max change 80.49 | dark [] | flagged [56] | duplicate 0
+09-tesseract | 60 frames | mean luma 36.98 | max change 32.36 | dark [] | flagged [] | duplicate 0
+10-room | 60 frames | mean luma 71.20 | max change 48.42 | dark [] | flagged [25, 26, 29, 44, 45, 46, 47] | duplicate 0
+10 chapters, 600 frames, 0 errors

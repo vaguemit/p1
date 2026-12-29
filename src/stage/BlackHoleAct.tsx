@@ -1,0 +1,151 @@
+"use client";
+
+/** Act 3a. The existing engine, driven by scroll. Its look is untouched; only distance and mass are ours. */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { WebGLCanvas } from "@/components/canvas/WebGLCanvas";
+import { useMobileOptimization } from "@/hooks/useMobileOptimization";
+import { DEFAULT_PARAMS, type MouseState, type SimulationParams } from "@/types/simulation";
+import { DEFAULT_FEATURES } from "@/types/features";
+import { physicsBridge } from "@/engine/physics-bridge";
+import { FALL, createStation } from "@/acts/station";
+import { clamp, lerp, ramp } from "@/acts/kit";
+import type { Tier } from "./tier";
+import { keepCanvas, takeCanvas } from "./surface";
+
+const noop = () => {};
+
+/** Resolves once frames come evenly, or soon after if they never do. */
+const settled = () => new Promise<void>((done) => {
+  const t0 = performance.now();
+  let last = t0, even = 0;
+  const look = (now: number) => {
+    even = now - last < 20 ? even + 1 : 0;
+    last = now;
+    if (even >= 15 || now - t0 > 900) done();
+    else requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
+
+export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
+  progress: React.MutableRefObject<number>;
+  tier: Tier;
+  onReady: () => void;
+  onVoid: () => void;
+}) {
+  const { isMobile, getMobileFeatures } = useMobileOptimization();
+  const overlay = useRef<HTMLDivElement>(null);
+  const shade = useRef<HTMLDivElement>(null);
+  const falling = useRef(false);
+  const engine = useMemo(() => {
+    let ready = noop, go = noop;
+    const started = new Promise<void>((r) => (ready = r)), clear = new Promise<void>((r) => (go = r));
+    return { started, clear, ready: () => ready(), go: () => go() };
+  }, []);
+  const base = useMemo<SimulationParams>(() => {
+    const f = isMobile ? getMobileFeatures() : DEFAULT_FEATURES;
+    const light = tier.name !== "high";
+    return {
+      ...DEFAULT_PARAMS,
+      features: light ? { ...f, rayTracingQuality: "medium" } : f,
+      quality: light ? "medium" : f.rayTracingQuality,
+      performancePreset: light ? "balanced" : "ultra-quality",
+      adaptiveResolution: true,
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [params, setParams] = useState(base);
+  const ratio = tier.name === "high" ? 1.5 : tier.name === "mid" ? 1 : 0.68;
+  const [mouse, setMouse] = useState<MouseState>({ x: 0.5, y: 0.53 });
+
+  useEffect(() => {
+    let raf = 0, last = performance.now(), px = 0, py = 0, tx = 0, ty = 0;
+    let alive = true;
+    const t0 = last;
+    const cv = takeCanvas("station");
+    overlay.current?.appendChild(cv);
+    const station = cv.isConnected ? createStation(cv, tier) : null;
+    if (!station) keepCanvas(cv);
+    const size = () => station?.resize(innerWidth, innerHeight);
+    const move = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse") return;
+      tx = e.clientX / innerWidth - 0.5;
+      ty = e.clientY / innerHeight - 0.5;
+    };
+    physicsBridge.ensureInitialized().catch(noop);
+    // the station is scenery: if it is slow or missing, the black hole opens without it
+    let staged = false;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const loaded = station?.load(noop).then(() => {
+      if (!alive) return;
+      size();
+      staged = true;
+    }).catch(noop);
+    // One at a time: the engine draws once the station is prepared, then finds its pace unseen.
+    Promise.race([loaded, wait(3500)]).then(engine.go);
+    Promise.all([wait(500), Promise.race([engine.started, wait(7000)]).then(settled)]).then(() => alive && onReady());
+    addEventListener("resize", size);
+    addEventListener("pointermove", move, { passive: true });
+    let plunge = 0;
+    const loop = (now: number) => {
+      raf = requestAnimationFrame(loop);
+      const ms = now - last, dt = Math.min(0.05, ms / 1000), t = (now - t0) / 1000;
+      // Let the black hole renderer adapt resolution once, inside the render pass.
+      last = now;
+      const p = progress.current;
+      const k = 1 - Math.exp(-dt * 2);
+      px += (tx - px) * k;
+      py += (ty - py) * k;
+      // approach, then a free fall whose speed keeps rising
+      const near = ramp(p, 0, 0.55), fall = Math.pow(clamp((p - 0.55) / 0.4), 3);
+      const zoom = lerp(lerp(base.zoom, base.zoom * 0.62, near), 1.5, fall);
+      const mass = lerp(base.mass, 10, fall);
+      setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 ? q : { ...q, zoom, mass }));
+      setMouse({ x: 0.5 + t * 0.0022 + px * 0.035, y: 0.545 - near * 0.022 + py * 0.02 });
+      if (shade.current) shade.current.style.opacity = String(ramp(p, 0.7, 0.86));
+      // A click can trigger free fall without any further scroll input.
+      plunge = falling.current ? Math.max(p, plunge + dt * .46) : p;
+      if (overlay.current) overlay.current.style.opacity = plunge < FALL.gone + .02 ? "1" : "0";
+      if (station && staged && plunge < FALL.gone + .02) {
+        station.setProgress(plunge);
+        station.frame(dt, t);
+      }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", size);
+      removeEventListener("pointermove", move);
+      // a load still under way is using the canvas: let it finish before the canvas is passed on
+      loaded?.then(() => station?.dispose());
+      cv.remove();
+      physicsBridge.dispose();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className="bh">
+      <WebGLCanvas
+        params={params}
+        mouse={mouse}
+        pixelRatio={ratio}
+        onReady={engine.ready}
+        startAfter={engine.clear}
+        onMouseMove={noop}
+        onMouseUp={noop}
+        onWheel={noop}
+        onTouchStart={noop}
+        onTouchMove={noop}
+        onTouchEnd={noop}
+        onPhaseChange={(ph) => {
+          falling.current = ph !== "IDLE";
+          if (ph === "VOID") onVoid();
+        }}
+      />
+      <div ref={overlay} className="overlay" />
+      <div ref={shade} className="shade" />
+    </div>
+  );
+}
