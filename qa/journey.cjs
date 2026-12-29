@@ -5,13 +5,13 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const url = process.argv[2] || "http://127.0.0.1:3215/";
 const chapters = [
-  ["home", "house", "truck", "corn"], ["earth", "truck", "corn"],
-  ["launch"], ["orbit", "ring"], ["wormhole"], ["water", "tars"],
+  ["home", "house", "truck", "corn", "combine"], ["earth", "truck", "corn"],
+  ["launch"], ["orbit", "ring", "idss", "eva"], ["wormhole"], ["water", "tars"],
   ["ice", "ice"], ["blackhole"], ["tesseract"], ["tesseract"],
 ];
 
 async function run() {
-  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger"]) {
+  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger", "combine", "idss", "eva"]) {
     const bytes = fs.readFileSync("public/models/local/" + id + ".glb");
     const { issues } = await validator.validateBytes(new Uint8Array(bytes));
     console.log(id, bytes.length, "bytes", issues.numErrors, "errors", issues.numWarnings, "warnings");
@@ -66,7 +66,7 @@ async function run() {
       if (act !== "blackhole") assert.equal(await page.locator(".host canvas").count(), 1);
     }
     await page.getByRole("button", { name: "Contact", exact: true }).click();
-    await page.getByRole("heading", { name: "Skills and contact" }).waitFor();
+    await page.locator("dialog[open]").getByRole("heading", { name: "Skills and contact" }).waitFor();
     await page.goto(url + "?still=1");
     await page.locator(".still").waitFor();
     assert.deepEqual(errors, []);
