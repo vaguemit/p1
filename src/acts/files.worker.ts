@@ -10,16 +10,16 @@ async function unpack(bytes: ArrayBuffer): Promise<Record<number, ImageBitmap>> 
   const out: Record<number, ImageBitmap> = {}, head = new DataView(bytes);
   if (head.getUint32(0, true) !== 0x46546c67) return out;
   const size = head.getUint32(12, true), json = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes, 20, size))) as Glb;
-  for (const [i, image] of (json.images ?? []).entries()) {
+  await Promise.all((json.images ?? []).map(async (image, i) => {
     const view = image.bufferView === undefined ? undefined : json.bufferViews?.[image.bufferView];
-    if (!view) continue;
+    if (!view) return;
     const packed = new Uint8Array(bytes, 28 + size + (view.byteOffset ?? 0), view.byteLength);
     try {
       out[i] = await createImageBitmap(new Blob([packed], { type: image.mimeType }), AS_STORED);
     } catch {
       // left out
     }
-  }
+  }));
   return out;
 }
 

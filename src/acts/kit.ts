@@ -96,69 +96,46 @@ async function caughtUp(r: THREE.WebGLRenderer) {
   gl.deleteSync(fence);
 }
 
-/** Upload one picture. A large one goes in strips, since the page stands still while each is copied. */
-async function upload(r: THREE.WebGLRenderer, t: THREE.Texture) {
-  const props = () => r.properties.get(t) as { __webglTexture?: WebGLTexture; __version?: number };
-  if (props().__webglTexture && props().__version === t.version) return;
-  const image = t.image as ImageBitmap, plain = t.format === THREE.RGBAFormat && t.type === THREE.UnsignedByteType && !t.mipmaps?.length;
-  const max = r.capabilities.maxTextureSize;
-  if (!plain || typeof ImageBitmap === "undefined" || !(image instanceof ImageBitmap) || image.width * image.height < 1 << 21 || Math.max(image.width, image.height) > max) {
-    r.initTexture(t);
-    return caughtUp(r);
-  }
-  const gl = r.getContext() as WebGL2RenderingContext, rows = Math.ceil(image.height / 8);
-  t.source.dataReady = false; // three makes the room and leaves it empty
-  r.initTexture(t);
-  t.source.dataReady = true;
-  const conversion = gl.getParameter(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL) as number;
-  for (let y = 0; y < image.height && !gl.isContextLost(); y += rows) {
-    r.state.bindTexture(gl.TEXTURE_2D, props().__webglTexture!);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, t.flipY);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, t.premultiplyAlpha);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.unpackAlignment);
-    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, conversion);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, image.width, Math.min(rows, image.height - y), gl.RGBA, gl.UNSIGNED_BYTE, image);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    if (y + rows >= image.height && t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
-    r.state.unbindTexture();
-    await caughtUp(r);
-  }
-}
-
-/**
- * Upload the pictures and draw the objects a few at a time, behind the curtain. Drivers finish much of
- * their work at the first draw, and a whole scene at once would hold up the page.
- */
+/** Queue uploads during shader compilation. Limit first-draw fragment work while
+ * exercising the actual target format, vertex layouts and material variants. */
 export async function warmUp(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: THREE.Camera, { into = null, skip = [] }: { into?: THREE.WebGLRenderTarget | null; skip?: THREE.Object3D[] } = {}) {
-  await shadersReady(r);
-  const groups = new Map<THREE.Material, THREE.Object3D[]>(), pictures = new Set<THREE.Texture>();
+  const pictures = new Set<THREE.Texture>();
   const saved: [THREE.Object3D, number, boolean][] = [];
   scene.traverse((o) => {
     const own = (o as THREE.Mesh).material;
     if (!own) return;
     saved.push([o, o.layers.mask, o.frustumCulled]);
-    o.layers.mask = 0;
     if (skip.includes(o)) return;
-    o.frustumCulled = false;
-    const first = Array.isArray(own) ? own[0]! : own;
-    groups.set(first, [...(groups.get(first) ?? []), o]);
     for (const m of Array.isArray(own) ? own : [own])
       for (const v of [...Object.values(m), ...Object.values((m as THREE.ShaderMaterial).uniforms ?? {}).map((u) => u?.value)])
         if (v instanceof THREE.Texture && !v.isRenderTargetTexture && v.image) pictures.add(v);
   });
-  for (const t of Array.from(pictures)) await upload(r, t);
-  for (const objects of Array.from(groups.values())) {
-    for (const o of objects) o.layers.mask = cam.layers.mask;
-    r.setRenderTarget(into);
-    r.render(scene, cam);
-    r.setRenderTarget(null);
-    for (const o of objects) o.layers.mask = 0;
-    await caughtUp(r);
+  let since = performance.now();
+  for (const t of Array.from(pictures)) {
+    r.initTexture(t);
+    if (performance.now() - since > 8) {
+      await breathe();
+      since = performance.now();
+    }
   }
-  for (const [o, mask, culled] of saved) {
-    o.layers.mask = mask;
-    o.frustumCulled = culled;
+  await shadersReady(r);
+  const viewport = r.getViewport(new THREE.Vector4());
+  const original = r.getRenderTarget();
+  try {
+    for (const [o] of saved) {
+      o.layers.mask = skip.includes(o) ? 0 : cam.layers.mask;
+      o.frustumCulled = false;
+    }
+    r.setRenderTarget(into);
+    r.setViewport(0, 0, 64, 64);
+    r.render(scene, cam);
+  } finally {
+    r.setViewport(viewport);
+    r.setRenderTarget(original);
+    for (const [o, mask, culled] of saved) {
+      o.layers.mask = mask;
+      o.frustumCulled = culled;
+    }
   }
 }
 
@@ -183,7 +160,6 @@ export async function lightFrom(r: THREE.WebGLRenderer, scene: THREE.Scene, from
   hdr.dispose();
   scene.environment = lit.texture;
   scene.userData.lit = lit;
-  await caughtUp(r);
 }
 
 /** Shader programs already kept for the next visit, by three's own cache key. */
@@ -772,6 +748,7 @@ export async function loadModel(name: string): Promise<THREE.Group> {
   const g = await (away?.bytes ? gltf.parseAsync(away.bytes, "/models/") : gltf.loadAsync(url));
   if (new URLSearchParams(location.search).has("debug"))
     window.dispatchEvent(new CustomEvent("portfolio-model", { detail: name }));
+  g.scene.animations = g.animations;
   splitSides(g.scene);
   return g.scene;
 }
@@ -779,8 +756,7 @@ export async function loadModel(name: string): Promise<THREE.Group> {
 /** A supplied model from public/models/local (kept out of git), or our own stand-in when that file is absent. */
 export async function loadLocal(name: string, standIn?: string): Promise<{ model: THREE.Group; supplied: boolean } | null> {
   try {
-    const head = await fetch(`/models/local/${name}.glb`, { method: "HEAD" });
-    if (head.ok) return { model: await loadModel(`local/${name}`), supplied: true };
+    return { model: await loadModel(`local/${name}`), supplied: true };
   } catch {
     // fall through to the stand-in
   }
