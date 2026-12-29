@@ -3,24 +3,27 @@ const { chromium } = require("playwright-core");
 const validator = require("gltf-validator");
 const fs = require("node:fs");
 const assert = require("node:assert/strict");
-const url = process.argv[2] || "http://127.0.0.1:3215/";
+const url = process.argv.find(arg => arg.startsWith("http")) || "http://127.0.0.1:3210/";
+const native = process.argv.includes("--native");
+const tier = process.argv.includes("--high") ? "high" : "mid";
+const discrete = process.argv.includes("--discrete");
 const chapters = [
   ["home", "house", "truck", "corn", "combine"], ["earth", "truck", "corn"],
-  ["launch"], ["orbit", "ring", "idss", "eva"], ["wormhole"], ["water", "tars"],
+  ["launch"], ["orbit", "ring", "idss", "astronaut"], ["wormhole"], ["water", "tars"],
   ["ice", "ice"], ["blackhole"], ["tesseract"], ["tesseract"],
 ];
 
 async function run() {
-  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger", "combine", "idss", "eva"]) {
+  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger", "combine", "idss", "astronaut"]) {
     const bytes = fs.readFileSync("public/models/local/" + id + ".glb");
     const { issues } = await validator.validateBytes(new Uint8Array(bytes));
     console.log(id, bytes.length, "bytes", issues.numErrors, "errors", issues.numWarnings, "warnings");
     assert.equal(issues.numErrors, 0, id);
     assert.equal(issues.numWarnings, 0, id);
   }
-  const browser = await chromium.launch({ channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
+  const browser = await chromium.launch({ channel: "chrome", args: discrete ? ["--force-high-performance-gpu"] : [] });
   try {
-    const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const page = await browser.newPage({ viewport: native ? {width:1920,height:1080} : { width: 960, height: 540 } });
     const errors = [];
     page.on("request", r => {
       if (r.url().includes("/img/cornfield.webp")) errors.push("Unexpected photo in live chase");
@@ -28,12 +31,12 @@ async function run() {
     page.on("pageerror", e => errors.push(e.message));
     page.on("response", r => { if (r.status() >= 400) errors.push(r.url()); });
     page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
-    await page.goto(url + "?motion=1&debug=1&tier=low");
+    await page.goto(url + (native ? "?motion=1&debug=shaders&fixed&tier=" + tier : "?motion=1&debug=1&tier=low"));
     page.setDefaultTimeout(90000);
     const buttons = page.locator(".rail button");
     await buttons.first().waitFor();
     assert.equal(await buttons.count(), chapters.length);
-    const focus = process.argv[3];
+    const focus = process.argv.slice(2).find(arg => !arg.startsWith("--") && !arg.startsWith("http"));
     if (focus) assert.ok(chapters.some(([id]) => id === focus));
     for (const [index, [act, ...assets]] of chapters.entries()) {
       if (focus && focus !== act) continue;
@@ -43,6 +46,10 @@ async function run() {
         return document.querySelectorAll(".rail button")[index]?.getAttribute("aria-current") === "step"
           && text.startsWith(act + " ·") && (index !== 9 || /p 0\.4/.test(text));
       }, [act, index], { timeout: 60000 });
+      if (index === 0) console.log(await page.evaluate(() => {
+        const gl = document.querySelector(".host canvas").getContext("webgl2");
+        return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
+      }));
       const timing = await page.evaluate(async () => {
         const next = () => new Promise(resolve => requestAnimationFrame(resolve));
         for (let i = 0; i < 90; i++) await next();
@@ -61,6 +68,7 @@ async function run() {
       if (act === "blackhole") assert.ok(timing.submissions >= 118, "Black hole missed refresh callbacks");
       const stats = await page.locator(".debug-panel output").innerText();
       console.log(index + 1, stats.split(" · ").slice(0,3).join(" "), timing, stats.split(" · ").slice(7).join(", "));
+      if (native && act !== "blackhole") assert(stats.includes("1920×1080") && stats.includes("full · scale 1.00"),stats);
       for (const id of assets) assert.ok(stats.includes("local/" + id), id);
       if (act === "water" || act === "ice") assert.ok(stats.includes("probe") && !stats.includes("local/ranger"));
       if (act !== "blackhole") assert.equal(await page.locator(".host canvas").count(), 1);
