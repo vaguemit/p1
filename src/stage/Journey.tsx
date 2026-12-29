@@ -4,8 +4,8 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { person } from "@/content/resume";
-import { BEATS } from "./beats";
+import { person, projects, skills } from "@/content/resume";
+import { BEATS, Contact } from "./beats";
 import { ACTS, ROOM_POINTS, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
@@ -25,10 +25,11 @@ const FACTORY: Record<Exclude<ActId, "blackhole">, () => Promise<ActFactory>> = 
 };
 /** Files worth fetching while the previous act is still playing. */
 const AHEAD: Partial<Record<ActId, string[]>> = {
-  earth: ["/models/local/truck.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
-  orbit: ["/models/local/ring.glb"],
+  earth: ["/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
+  launch: ["/models/fx/smoke.webp"],
+  orbit: ["ring.glb","eva.glb","idss.glb","saturn.jpg","bands.png"].map(file => `/models/local/${file}`),
   water: ["/models/probe.glb", "/models/local/tars.glb"],
-  ice: ["/models/local/ice.glb"],
+  ice: ["/models/local/ice.glb","/models/probe.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
 };
@@ -44,6 +45,14 @@ const sm = (x: number, a: number, b: number) => {
 export function Journey() {
   const [mode, setMode] = useState<"boot" | "live" | "still">("boot");
   const [act, setAct] = useState<ActId | null>(null);
+  const panel = useRef<HTMLDialogElement>(null);
+  const selector = useRef<HTMLSelectElement>(null);
+  const [section, setSection] = useState<"Projects" | "Contact">("Projects");
+  function openSection(next: typeof section) {
+    setSection(next);
+    panel.current?.showModal();
+    if (panel.current) panel.current.scrollTop = 0;
+  }
   const [sound, setSound] = useState(false);
   const tier = useRef<Tier | null>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -94,17 +103,28 @@ export function Journey() {
     if (mode !== "live") return;
     let raf = 0, last = performance.now(), cover = 1, swapping = false, t = 0;
     // Measure successive windows so late, expensive shots can also adapt.
-    let acc = 0, frames = 0, slow = 0;
+    let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
     // A new scene draws unseen until its pace is even, so nothing stutters as the curtain lifts.
     let even = 0, unseen = 0;
     const govern = (ms: number) => {
-      if (cover > 0.01 || ms > 400 || document.hidden || scale.current <= 0.58) return;
+      if (cover > 0.01 || ms > 400 || document.hidden) return;
       acc += ms;
-      if (++frames < 45) return;
+      if (++frames < 24) return;
       const avg = acc / frames;
       acc = frames = 0;
       slow = avg > 18 ? slow + 1 : 0;
-      if (slow < 2) return;
+      fast = avg < 17.2 ? fast + 1 : 0;
+      // Retry one step at a time. Back off after a failed recovery to avoid pulsing.
+      if (fast >= recoverAfter && (scale.current < 1 || tier.current?.lean)) {
+        fast = 0;
+        recoverAfter = Math.min(40, recoverAfter * 2);
+        if (scale.current < 1) {
+          scale.current = Math.min(1, scale.current + .08);
+          live.current?.resize(innerWidth * scale.current, innerHeight * scale.current);
+        } else tier.current!.lean = false;
+        return;
+      }
+      if (slow < 2 || scale.current <= .58) return;
       slow = 0;
       if (tier.current?.post && !tier.current.lean) {
         tier.current.lean = true;
@@ -127,8 +147,22 @@ export function Journey() {
     let sample = 0, elapsed = 0;
     const durations: number[] = [];
     const fetched = new Set<string>();
+    // A vh-based timeline changes length on rotation. Restore the last requested
+    // position before the next frame can select a different scene.
+    let anchor: { id: ActId; raw: number } | undefined;
+    let height = document.documentElement.clientHeight;
+    const reframe = () => {
+      const next = document.documentElement.clientHeight;
+      if (anchor && next !== height) goTo(anchor.id, anchor.raw);
+      height = next;
+    };
+    addEventListener("resize", reframe);
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      if (document.hidden || panel.current?.open) {
+        last = now;
+        return;
+      }
       const ms = now - last, dt = Math.min(0.05, ms / 1000);
       if (ready.current && live.current) govern(now - last);
       if (stats.current && ready.current && cover === 0) {
@@ -141,7 +175,7 @@ export function Journey() {
           const p95 = durations.slice().sort((a,b) => a-b)[Math.ceil(durations.length * 0.95) - 1]!;
           stats.current.textContent = [actRef.current, tier.current?.name, size,
             (1000 * sample / elapsed).toFixed(1) + " fps", (elapsed / sample).toFixed(1) + " ms",
-            "p95 " + p95.toFixed(1) + " ms", "p " + progress.current.toFixed(3), canvas?.dataset.assets].filter(Boolean).join(" · ");
+            "p95 " + p95.toFixed(1) + " ms", "p " + progress.current.toFixed(3), canvas?.dataset.assets, tier.current?.lean ? "lean" : tier.current?.post ? "full" : "direct", "scale " + scale.current.toFixed(2)].filter(Boolean).join(" · ");
           sample = elapsed = 0;
         }
       }
@@ -151,9 +185,10 @@ export function Journey() {
       const { from, len } = span(i);
       const raw = Math.min(1, Math.max(0, (scrollY - from) / len));
       const want = ACTS[i]!.id;
+      anchor = { id: want, raw };
       if (want !== actRef.current && !swapping) {
         // close the curtain, then let React tear the old act down
-        cover = Math.min(1, cover + dt / 0.35);
+        cover = Math.min(1, cover + dt / .12);
         if (cover >= 1) {
           swapping = true;
           ready.current = false;
@@ -165,7 +200,8 @@ export function Journey() {
           if (stats.current) stats.current.textContent = want + " …";
           scale.current = 1;
           tier.current!.lean = false;
-          acc = frames = slow = even = unseen = 0;
+          acc = frames = slow = even = unseen = fast = 0;
+          recoverAfter = 6;
           requestAnimationFrame(() => (swapping = false));
         }
       } else if (want === actRef.current) {
@@ -174,7 +210,7 @@ export function Journey() {
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
-          if (cover < 1 || even > 5 || unseen > 450) cover = Math.max(0, cover - dt / 0.9);
+          if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / .24);
         }
       }
       const p = progress.current;
@@ -209,25 +245,30 @@ export function Journey() {
         const index = ACTS.findIndex(item => item.id === a.id);
         const value = index < i ? 1 : index > i ? 0 : Math.min(1, Math.max(0, (raw - a.start) / (a.end - a.start)));
         const el = railEls.current[n];
-        if (el) put(el, "aria-current", index === i && raw >= a.start && (raw < a.end || a.end === 1) ? "step" : "false");
+        const current = index === i && raw >= a.start && (raw < a.end || a.end === 1);
+        if (current && selector.current && selector.current.selectedIndex !== n) selector.current.selectedIndex = n;
+        if (el) put(el, "aria-current", current ? "step" : "false");
         if (el) put(el, "--f", String(value));
       });
-      const next = raw > 0.45 && ready.current ? ACTS[i + 1]?.id : undefined;
+      const next = raw > .22 && ready.current && !(navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData ? ACTS[i + 1]?.id : undefined;
       if (next && !fetched.has(next)) {
         fetched.add(next);
         (next === "blackhole" ? import("./BlackHoleAct") : FACTORY[next]()).catch(() => {});
       }
-      if (next)
-        for (const u of AHEAD[next] ?? [])
-          if (!fetched.has(u)) {
-            fetched.add(u);
-            fetch(u, { priority: "low" } as RequestInit).catch(() => {});
-          }
+      if (next && !fetched.has("files:"+next)) {
+        fetched.add("files:"+next);
+        for (const url of AHEAD[next] ?? []) {
+          fetch(url, { priority: "low" } as RequestInit).catch(() => {});
+        }
+      }
       score.current?.update(want, p, dt);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
-  }, [mode, span]);
+    return () => {
+      cancelAnimationFrame(raf);
+      removeEventListener("resize", reframe);
+    };
+  }, [mode, span, goTo]);
 
   // mount one three.js act; it takes over the canvas and graphics context of the one before
   useEffect(() => {
@@ -237,12 +278,15 @@ export function Journey() {
     host.current.appendChild(canvas);
     const size = () => inst?.resize(innerWidth * scale.current, innerHeight * scale.current);
     const show = (f: number) => bar.current?.style.setProperty("--f", String(f));
+    const lost = () => { if (!dead) setMode("still"); };
+    canvas.addEventListener("webglcontextlost", lost);
     show(0.05);
     (async () => {
       const make = await FACTORY[act]();
       if (dead) return void keepCanvas(canvas);
       const loading = make(canvas, tier.current!);
-      loading.resize(innerWidth, innerHeight);
+      const w = innerWidth, h = innerHeight;
+      loading.resize(w, h);
       try {
         await loading.load((f) => { if (!dead) show(f); });
       } catch (error) {
@@ -251,7 +295,7 @@ export function Journey() {
       }
       if (dead) return loading.dispose();
       inst = loading;
-      size();
+      if (w !== innerWidth || h !== innerHeight) size();
       live.current = inst;
       ready.current = true;
       show(1);
@@ -266,6 +310,7 @@ export function Journey() {
       live.current = null;
       removeEventListener("resize", size);
       inst?.dispose();
+      canvas.removeEventListener("webglcontextlost", lost);
       canvas.remove();
     };
   }, [act]);
@@ -276,7 +321,40 @@ export function Journey() {
     setSound(score.current.toggle());
   };
 
-  if (mode === "still") return <Still />;
+  const shortcuts = (
+    <>
+      <header className="top">
+        <Link href="/resume" className="name">{person.name}</Link>
+        <nav aria-label="Shortcuts">
+          {mode === "live" && <button type="button" onClick={toggleSound} aria-pressed={sound}>{sound ? "Sound on" : "Sound off"}</button>}
+          <button type="button" onClick={() => openSection("Projects")}>Projects</button>
+          <Link href="/resume">Résumé</Link>
+          <button type="button" onClick={() => openSection("Contact")}>Contact</button>
+        </nav>
+      </header>
+      <dialog className="index-panel" ref={panel} aria-labelledby="index-heading">
+        <form method="dialog"><button aria-label="Close">Close ×</button></form>
+        <p className="when">{person.name}</p>
+        <h2 id="index-heading">{section === "Projects" ? section : "Skills and contact"}</h2>
+        {section === "Projects" ? Object.values(projects).map((item) => (
+          <article key={item.name}>
+            <h3><a href={item.href} target="_blank" rel="noreferrer">{item.name} ↗</a></h3>
+            <p>{item.line}</p>
+            <p>{item.points[item === projects.aegis ? 1 : 0]}</p>
+            <small>{item.tech}</small>
+          </article>
+        )) : (
+          <>
+            <p>{person.title} · {person.place}</p>
+            <p>{person.seeking}</p>
+            <Contact />
+            {skills.map(skill => <article key={skill.group}><h3>{skill.group}</h3><p>{skill.items}</p></article>)}
+          </>
+        )}
+      </dialog>
+    </>
+  );
+  if (mode === "still") return <>{shortcuts}<Still /></>;
   return (
     <>
       <div className="stage" aria-hidden="true">
@@ -286,14 +364,13 @@ export function Journey() {
         )}
         <div ref={curtain} className="curtain"><div ref={bar} className="load" /></div>
       </div>
-      <header className="top">
-        <Link href="/resume" className="name">{person.name}</Link>
-        <nav aria-label="Shortcuts">
-          <button type="button" onClick={toggleSound} aria-pressed={sound}>{sound ? "Sound on" : "Sound off"}</button>
-          <Link href="/resume">Résumé</Link>
-          <button type="button" onClick={() => goTo("tesseract", 0.97)}>Contact</button>
-        </nav>
-      </header>
+      {shortcuts}
+      <select className="chapter-menu" ref={selector} aria-label="Chapters" onChange={e => {
+        const chapter = chapters[e.currentTarget.selectedIndex]!;
+        goTo(chapter.id, chapter.start || .002);
+      }}>
+        {chapters.map((a,i) => <option key={a.label} value={i}>{String(i+1).padStart(2,"0")} · {a.label}</option>)}
+      </select>
       {debug && <aside className="debug-panel">
         <output ref={stats} />
         <input ref={scrub} aria-label="Scene position" type="range" min="0" max="0.999" step="0.001"
@@ -333,7 +410,7 @@ function Still() {
         return (
           <section key={n} className={first ? "lead-in" : ""}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {first && <img src={`/img/still-${b.act === "home" ? "earth" : b.act}.jpg`} alt="" loading={n ? "lazy" : "eager"} />}
+            {first && <img src={`/img/still-${["home","launch","orbit","wormhole"].includes(b.act) ? "earth" : b.act}.jpg`} alt="" loading={n ? "lazy" : "eager"} />}
             <div className="copy">{b.body}</div>
           </section>
         );
