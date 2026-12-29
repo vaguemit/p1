@@ -13,13 +13,13 @@ export type Beat = {
 const ProjectPanel = ({ p }: { p: Project }) => (
   <article>
     <p className="when">{p.dates}</p>
-    <h2>{p.name}</h2>
+    <h2><a href={p.href} target="_blank" rel="noreferrer">{p.name} ↗</a></h2>
     <p className="lead">{p.line}</p>
 
   </article>
 );
 
-const Contact = () => (
+export const Contact = () => (
   <p className="contact">
     {person.email && <a className="primary" href={`mailto:${person.email}`}>Email me</a>}
     {person.links.map((l, i) => (
@@ -60,7 +60,7 @@ export const BEATS: Beat[] = [
   { act: "water", t: [0.54, 0.575, 0.66, 0.69], side: "left", body: <ProjectPanel p={projects.sentinel} /> },
   { act: "water", t: [0.73, 0.765, 0.845, 0.87], side: "right", body: <ProjectPanel p={projects.atlas} /> },
   {
-    act: "ice", t: [0.36, 0.42, 0.66, 0.74], side: "left",
+    act: "ice", t: [0.405, 0.46, 0.66, 0.74], side: "left",
     body: (
       <>
         <h2>Experience</h2>
