@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { person, projects, skills } from "@/content/resume";
+import { prepareFiles } from "@/acts/files";
 import { BEATS, Contact } from "./beats";
 import { ACTS, ROOM_POINTS, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
@@ -25,10 +26,11 @@ const FACTORY: Record<Exclude<ActId, "blackhole">, () => Promise<ActFactory>> = 
 };
 /** Files worth fetching while the previous act is still playing. */
 const AHEAD: Partial<Record<ActId, string[]>> = {
-  earth: ["/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
+  home: ["truck","combine","corn","house"].map(name => `/models/local/${name}.glb`),
+  earth: ["/models/fx/smoke.webp", "/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
   launch: ["/models/fx/smoke.webp"],
-  orbit: ["ring.glb","eva.glb","idss.glb","saturn.jpg","bands.png"].map(file => `/models/local/${file}`),
-  water: ["/models/probe.glb", "/models/local/tars.glb"],
+  orbit: ["ring.glb","astronaut.glb","idss.glb","saturn.jpg","bands.png"].map(file => `/models/local/${file}`),
+  water: ["/models/fx/smoke.webp", "/models/probe.glb", "/models/local/tars.glb"],
   ice: ["/models/local/ice.glb","/models/probe.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
@@ -41,6 +43,8 @@ const sm = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+
+const offsets = ACTS.map((_, i) => ACTS.slice(0, i).reduce((sum, act) => sum + act.vh, 0));
 
 export function Journey() {
   const [mode, setMode] = useState<"boot" | "live" | "still">("boot");
@@ -74,7 +78,7 @@ export function Journey() {
   /** Page offset and length of each act, in pixels. */
   const span = useCallback((i: number) => {
     const vh = (document.documentElement.clientHeight || innerHeight) / 100;
-    const from = ACTS.slice(0, i).reduce((s, a) => s + a.vh, 0) * vh;
+    const from = offsets[i]! * vh;
     return { from, len: (ACTS[i]!.vh - (i === ACTS.length - 1 ? 100 : 0)) * vh };
   }, []);
   const goTo = useCallback((id: ActId, at = 0.002, smooth = false) => {
@@ -106,8 +110,9 @@ export function Journey() {
     let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
     // A new scene draws unseen until its pace is even, so nothing stutters as the curtain lifts.
     let even = 0, unseen = 0;
+    const fixed = new URLSearchParams(location.search).has("fixed");
     const govern = (ms: number) => {
-      if (cover > 0.01 || ms > 400 || document.hidden) return;
+      if (fixed || cover > 0.01 || ms > 400 || document.hidden) return;
       acc += ms;
       if (++frames < 24) return;
       const avg = acc / frames;
@@ -147,15 +152,23 @@ export function Journey() {
     let sample = 0, elapsed = 0;
     const durations: number[] = [];
     const fetched = new Set<string>();
+    const connection = (navigator as Navigator & {connection?: {saveData?: boolean}}).connection;
+    let prepared: ActId | undefined;
     // A vh-based timeline changes length on rotation. Restore the last requested
     // position before the next frame can select a different scene.
-    let anchor: { id: ActId; raw: number } | undefined;
+    let anchor: ActId | undefined, anchorProgress = 0;
     let height = document.documentElement.clientHeight;
     const reframe = () => {
       const next = document.documentElement.clientHeight;
-      if (anchor && next !== height) goTo(anchor.id, anchor.raw);
+      if (anchor && next !== height) goTo(anchor, anchorProgress);
       height = next;
     };
+    const resetClock = () => {
+      last = performance.now();
+      acc = frames = sample = elapsed = slow = fast = 0;
+      durations.length = 0;
+    };
+    document.addEventListener("visibilitychange", resetClock);
     addEventListener("resize", reframe);
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
@@ -163,11 +176,11 @@ export function Journey() {
         last = now;
         return;
       }
-      const ms = now - last, dt = Math.min(0.05, ms / 1000);
-      if (ready.current && live.current) govern(now - last);
+      const ms = Math.max(0, now - last), dt = Math.min(0.05, ms / 1000);
+      if (ready.current && live.current) govern(ms);
       if (stats.current && ready.current && cover === 0) {
-        elapsed += now - last;
-        durations.push(now - last);
+        elapsed += ms;
+        durations.push(ms);
         if (durations.length > 120) durations.shift();
         if (++sample >= 12 || elapsed > 500) {
           const canvas = host.current?.querySelector("canvas");
@@ -185,11 +198,13 @@ export function Journey() {
       const { from, len } = span(i);
       const raw = Math.min(1, Math.max(0, (scrollY - from) / len));
       const want = ACTS[i]!.id;
-      anchor = { id: want, raw };
+      anchor = want;
+      anchorProgress = raw;
       if (want !== actRef.current && !swapping) {
         // close the curtain, then let React tear the old act down
         cover = Math.min(1, cover + dt / .12);
         if (cover >= 1) {
+          prepared = undefined;
           swapping = true;
           ready.current = false;
           progress.current = raw;
@@ -250,23 +265,27 @@ export function Journey() {
         if (el) put(el, "aria-current", current ? "step" : "false");
         if (el) put(el, "--f", String(value));
       });
-      const next = raw > .22 && ready.current && !(navigator as Navigator & {connection?: {saveData?: boolean}}).connection?.saveData ? ACTS[i + 1]?.id : undefined;
-      if (next && !fetched.has(next)) {
-        fetched.add(next);
-        (next === "blackhole" ? import("./BlackHoleAct") : FACTORY[next]()).catch(() => {});
-      }
-      if (next && !fetched.has("files:"+next)) {
-        fetched.add("files:"+next);
-        for (const url of AHEAD[next] ?? []) {
-          fetch(url, { priority: "low" } as RequestInit).catch(() => {});
+      const next = raw > .22 && ready.current && !connection?.saveData ? ACTS[i + 1]?.id : undefined;
+      if (next && prepared !== next) {
+        prepared = next;
+        if (!fetched.has(next)) {
+          fetched.add(next);
+          (next === "blackhole" ? import("./BlackHoleAct") : FACTORY[next]()).catch(() => {});
         }
+        const paths = AHEAD[next] ?? [];
+        const small = tier.current?.name === "low";
+        prepareFiles(small ? [] : paths.filter(path => !path.endsWith(".bin")));
+        for (const url of paths) if (small || url.endsWith(".bin"))
+          fetch(url, { priority: "low" }).catch(() => {});
       }
       score.current?.update(want, p, dt);
     };
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", resetClock);
       removeEventListener("resize", reframe);
+      prepareFiles([]);
     };
   }, [mode, span, goTo]);
 
@@ -282,7 +301,11 @@ export function Journey() {
     canvas.addEventListener("webglcontextlost", lost);
     show(0.05);
     (async () => {
-      const make = await FACTORY[act]();
+      const factory = FACTORY[act]();
+      // Start the worker while the lazy renderer chunk is still in flight.
+      if (tier.current!.name !== "low")
+        prepareFiles((AHEAD[act] ?? []).filter(path => !path.endsWith(".bin")), "auto");
+      const make = await factory;
       if (dead) return void keepCanvas(canvas);
       const loading = make(canvas, tier.current!);
       const w = innerWidth, h = innerHeight;
