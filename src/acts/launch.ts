@@ -301,9 +301,9 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         vec3 s=smoke(q*.5+.5,.16+.84*fract(age*.9+state.y*.12));
         float mask=smoothstep(.04,.62,s.g*(.62+.8*n))*smoothstep(1.,.55,r)*smoothstep(0.,.06,age)*(1.-smoothstep(.61,1.,age));
         float light=smoothstep(.22,1.05,s.r*.8+(n-.5)*.75+.12+coord.y*.26+coord.x*.16), rim=(1.-s.g)*max(0.,coord.x+.64*coord.y);
-        vec3 c=mix(vec3(.105,.118,.145),vec3(1.12,.96,.78),light)+vec3(.88,.62,.4)*rim*.55;
+        vec3 c=mix(vec3(.105,.118,.145),vec3(.86,.78,.69),light)+vec3(.88,.62,.4)*rim*.55;
         // the fire inside shows while a cloud is young and close
-        c+=blackbody(1500.+700.*s.b)*(.5+s.b)*1.5*exp(-age*4.6-lift*.038);
+        c+=blackbody(1500.+700.*s.b)*(.38+s.b)*.98*exp(-age*5.2-lift*.038);
         gl_FragColor=vec4(c,mask*.86*fire);
         ${tone}
       }`,
@@ -427,7 +427,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       grade.haze(1,cam,trail.set(0,Math.max(4,rocket.position.y-27),0),[17,fire*2]);
       grade.shine(cam,sunAt,.03*(1-u.space.value),.03);
       grade.u.uExposure!.value=.84;
-      grade.u.uBloom!.value=.21;
+      grade.u.uBloom!.value=.165;
       grade.u.uFocus!.value=cam.position.distanceTo(rocket.position);
       grade.u.uAperture!.value=.16;
       grade.u.uGrain!.value=.006;
