@@ -252,7 +252,7 @@ const gradeFrag = /* glsl */ `
     vec3 c = texture2D(tColor, at).rgb, first = c;
     if (uShutter > 0.) {
       vec2 v = smear(at, raw);
-      if (length(v * uRes) > 1.2) { float j = hash(gl_FragCoord.xy + fract(uTime) * 37.); vec3 s = vec3(0.); for (int i = 0; i < SMEAR; i++) s += texture2D(tColor, at - v * ((float(i) + j) / float(SMEAR) - .5)).rgb; c = s / float(SMEAR); }
+      if (dot(v * uRes, v * uRes) > 1.44) { float j = hash(gl_FragCoord.xy + fract(uTime) * 37.); vec3 s = vec3(0.); for (int i = 0; i < SMEAR; i++) s += texture2D(tColor, at - v * ((float(i) + j) / float(SMEAR) - .5)).rgb; c = s / float(SMEAR); }
     }
     #ifdef DOF
     if (uAperture > .001) {
@@ -277,7 +277,7 @@ const gradeFrag = /* glsl */ `
       c += c / (dot(c, vec3(.3, .6, .1)) + .12) * n.rgb * uBounce;
     }
     #ifdef FOG
-      vec4 air = volume(at, viewZ(at), hash(gl_FragCoord.xy + fract(uTime) * 61.));
+      vec4 air = volume(at, all(equal(wob,vec2(0.))) ? zv : viewZ(at), hash(gl_FragCoord.xy + fract(uTime) * 61.));
       c = c * air.a + air.rgb;
     #endif
     if (uStreak > .001) {
@@ -344,7 +344,7 @@ const nearFrag = /* glsl */ `
       for (int i = 0; i < STEPS; i++) {
         float f = (float(i) + .35 + j) / float(STEPS); vec3 q = P + N * z * .003 + uSunV * uSunLen * f * f; if (q.z > -uNear) break;
         vec2 uv = (q.xy / (uLens.xy * -q.z) - uLens.zw) * .5 + .5; if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) break;
-        float gap = -q.z - zAt(uv); if (gap > z * .002 && gap < uSunLen * .5) hit = max(hit, 1. - f * .7);
+        float gap = -q.z - zAt(uv); if (gap > z * .002 && gap < uSunLen * .5) { hit = 1. - f * .7; break; }
       }
       open *= 1. - .5 * hit;
     }
@@ -379,6 +379,15 @@ export class Grade {
       depthTexture: depth,
     });
     this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 1, 0.55, 1.0);
+    // The eleven bloom targets only receive fullscreen draws. No depth attachment
+    // is needed to preserve the Gaussian kernels or the HDR colour format.
+    const targets = this.bloom as unknown as {
+      renderTargetBright: THREE.WebGLRenderTarget;
+      renderTargetsHorizontal: THREE.WebGLRenderTarget[];
+      renderTargetsVertical: THREE.WebGLRenderTarget[];
+    };
+    for (const target of [targets.renderTargetBright, ...targets.renderTargetsHorizontal, ...targets.renderTargetsVertical])
+      target.depthBuffer = false;
     // The pass ends by adding its result to the picture. The grade does that itself, and even an
     // invisible draw there would make the driver resolve the whole anti-aliased buffer again.
     const { _fsQuad: sheet, blendMaterial } = this.bloom as unknown as { _fsQuad: FullScreenQuad; blendMaterial: THREE.Material };
@@ -477,22 +486,9 @@ export class Grade {
     r.compile(sheet([this.quad.material as THREE.Material]), cam);
   }
 
-  /** Prepare, then meet the scene piece by piece, then run the finishing passes once. */
+  /** Compile and upload the scene, then run the finishing passes once. */
   async warm(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
-    // Writing out many shaders at once would hold up the page: start with one object per material.
-    const first = new Map<THREE.Material, THREE.Object3D>();
-    scene.traverse((o) => {
-      const own = (o as THREE.Mesh).material;
-      for (const m of Array.isArray(own) ? own : own ? [own] : []) if (!first.has(m)) first.set(m, o);
-    });
-    let since = performance.now();
-    for (const o of Array.from(new Set(first.values()))) {
-      if (this.tier.post) this.compileHDR(o, cam, scene);
-      else this.r.compile(o, cam, scene);
-      if (performance.now() - since < 6) continue;
-      await breathe();
-      since = performance.now();
-    }
+    // A single traversal also compiles invisible meshes and all material slots.
     this.prepare(scene, cam);
     await warmUp(this.r, scene, cam, { into: this.tier.post ? this.rt : null });
     this.render(new THREE.Scene(), cam, 0);
@@ -569,12 +565,14 @@ export class Grade {
     u.tDepth!.value = this.rt.resolveDepthBuffer ? this.rt.depthTexture : this.black;
     if (lean) u.uOcclude!.value = 0;
     r.setRenderTarget(this.rt);
-    r.clear();
+    if (!r.autoClear) r.clear();
     r.render(scene, cam);
     // UnrealBloomPass blends its result over the buffer it reads; feed it a throwaway additive target instead
     this.u.tBloom!.value = this.bloomTexture();
     this.motion(cam, t);
     if (lean) u.uShutter!.value = 0;
+    const clear = r.autoClear;
+    r.autoClear = false; // both quads replace every pixel, with depth testing off
     if (this.gather && u.uOcclude!.value > 0) {
       const { u, rt, quad } = this.gather, m = cam.projectionMatrix.elements;
       (u.uLens!.value as THREE.Vector4).set(1 / m[0]!, 1 / m[5]!, m[8]!, m[9]!);
@@ -585,6 +583,7 @@ export class Grade {
     }
     r.setRenderTarget(null);
     this.quad.render(r);
+    r.autoClear = clear;
     u.uOcclude!.value = occlude;
   }
 
@@ -753,7 +752,7 @@ export async function loadModel(name: string): Promise<THREE.Group> {
   return g.scene;
 }
 
-/** A supplied model from public/models/local (kept out of git), or our own stand-in when that file is absent. */
+/** A supplied model from public/models/local, or our own stand-in when that file is absent. */
 export async function loadLocal(name: string, standIn?: string): Promise<{ model: THREE.Group; supplied: boolean } | null> {
   try {
     return { model: await loadModel(`local/${name}`), supplied: true };
@@ -783,10 +782,12 @@ export function eachMesh(o: THREE.Object3D, f: (m: THREE.Mesh, mat: THREE.MeshSt
 /** Free every geometry, material and texture under a scene. The context lives on for the next scene when it can. */
 export function disposeAll(r: THREE.WebGLRenderer, ...scenes: THREE.Object3D[]) {
   const tex = new Set<THREE.Texture>();
+  const skeletons = new Set<THREE.Skeleton>();
   for (const s of scenes) {
     s.traverse((c) => {
       const m = c as THREE.Mesh;
       m.geometry?.dispose();
+      if (m instanceof THREE.SkinnedMesh) skeletons.add(m.skeleton);
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
       for (const mat of mats) {
         for (const v of Object.values(mat)) if (v instanceof THREE.Texture) tex.add(v);
@@ -803,6 +804,7 @@ export function disposeAll(r: THREE.WebGLRenderer, ...scenes: THREE.Object3D[]) 
       s.clear();
     }
   }
+  skeletons.forEach(skeleton => skeleton.dispose());
   tex.forEach((t) => t.dispose());
   r.renderLists.dispose();
   leaving.get(r)?.();
