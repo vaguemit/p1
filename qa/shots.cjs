@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const [dir, width="1280", height="720", tier="mid"] = process.argv.slice(2);
 fs.mkdirSync(dir, {recursive:true});
 (async()=>{
- const browser=await chromium.launch({channel:"chrome"});
+ const browser=await chromium.launch({channel:"chrome",args:process.argv.includes("--discrete") ? ["--force-high-performance-gpu"] : []});
  try {
  const page=await browser.newPage({viewport:{width:+width,height:+height},deviceScaleFactor:+width<500?2:1,isMobile:+width<500,hasTouch:+width<500});
  const errors=[];
@@ -26,8 +26,9 @@ fs.mkdirSync(dir, {recursive:true});
   }
   requestAnimationFrame(tick)
  });
- await page.goto("http://127.0.0.1:3210/?motion=1&debug=shaders&freeze&tier="+tier);
- for(const [i,act,p] of [[0,"home",0],[0,"home",.82],[1,"earth",.45],[2,"launch",.36],[3,"orbit",.4],[3,"orbit",.55],[3,"orbit",.64],[3,"orbit",.91],[3,"orbit",.99],[4,"wormhole",.54],[5,"water",.39],[6,"ice",.365],[8,"tesseract",.1],[0,"home",.01]]){
+ const url = process.env.QA_URL || "http://127.0.0.1:3210/";
+ await page.goto(url+"?motion=1&fixed&debug=shaders&freeze&tier="+tier);
+ for(const [i,act,p] of [[0,"home",0],[0,"home",.82],[1,"earth",.45],[1,"earth",.615],[1,"earth",.68],[1,"earth",.76],[1,"earth",.84],[2,"launch",.36],[3,"orbit",.4],[3,"orbit",.55],[3,"orbit",.64],[3,"orbit",.78],[3,"orbit",.91],[3,"orbit",.99],[4,"wormhole",.54],[5,"water",.39],[6,"ice",.365],[8,"tesseract",.1],[0,"home",.01]]){
   if(p!==0)await page.evaluate(([i,p])=>{
     const btn=document.querySelectorAll(".rail button")[i];
     Object.assign(window.test,{start:performance.now(),first:null,full:null,closed:false});
@@ -37,6 +38,7 @@ fs.mkdirSync(dir, {recursive:true});
   await page.locator(".debug-panel input").fill(String(p));
   await page.waitForFunction(x=>Math.abs(Number(document.querySelector("output").textContent.match(/ · p ([0-9.]+)/)?.[1])-x)<.002,p);
   await page.addStyleTag({content:".debug-panel{opacity:0}"});
+  await page.waitForTimeout(250);
   await page.screenshot({path:dir+"/"+act+p+".jpg",quality:92});
   console.log(act,p,await page.evaluate(()=>{const s=test;return [s.first && Math.round(s.first-(s.start||0)),s.full && Math.round(s.full-(s.start||0)),s.samples,s.lost,document.querySelector("output").textContent]}));
  }

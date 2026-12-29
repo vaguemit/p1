@@ -177,11 +177,23 @@ export const createIce: ActFactory = (canvas, tier) => {
   const shift = steps([[0, 0], [0.28, 0], [0.37, 0.16], [0.68, 0.16], [0.79, 0], [1, 0]]);
 
   grade.movers = [{ body: ship, r: 7 }];
+  // The environment depends only on the initial sky. Build its filtered
+  // lighting while the worker decodes the terrain, before any raycasts.
+  async function prepareLight() {
+    const s = new THREE.Scene();
+    const m = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, toneMapped: false,
+      vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: `#define OCT 3\n${NOISE}${SKY} varying vec3 vD; void main(){ vec3 d = normalize(vD); gl_FragColor = vec4(d.y > 0. ? skyCol(d) : vec3(.34,.40,.46), 1.); }` }));
+    s.add(m);
+    await lightFrom(renderer, scene, s, 0.02);
+    m.geometry.dispose();
+    retire(renderer, m.material as THREE.Material);
+  }
   grade.reach = 0.7;
   grade.sun = u.uSun.value;
   return {
     async load(done) {
-      const [terrain, craft, smoke, sheet] = await Promise.all([loadLocal("ice"), loadModel("probe"), loadSmoke(), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
+      const assets = Promise.all([loadLocal("ice"), loadModel("probe"), loadSmoke(), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
         vec3 V = normalize(vW - cameraPosition), n = normalize(vN); if (dot(n, V) > 0.) n = -n;
         float crack = pow(1. - abs(vn(vL.xz * 5. + vK) * 2. - 1.), 8.), top = smoothstep(.02, .06, vL.y) * step(.5, vN.y), frosty = fbm(vL.xz * 9. + vK);
         vec3 S = vec3(1.25,1.08,.88), A = vec3(.27,.35,.46), wrap = max((dot(n, uSun) + vec3(.3,.6,.8)) / vec3(1.3,1.6,1.8), 0.);
@@ -190,6 +202,8 @@ export const createIce: ActFactory = (canvas, tier) => {
         vec3 c = alb * (S * wrap * wrap + A * (.6 + .4 * n.y)) + vec3(.10,.30,.38) * pow(max(dot(V, uSun), 0.), 2.) * (1. - top);
         float F = .03 + .97 * pow(1. - max(dot(n, -V), 0.), 5.); c = mix(c, skyCol(reflect(V, n) * vec3(1., sign(reflect(V, n).y), 1.)), F * .7);
         c += S * pow(max(dot(n, normalize(uSun - V)), 0.), 160.) * 2.2; gl_FragColor = vec4(c, 1.);`)]);
+      grade.prepare(scene, cam);
+      const [[terrain, craft, smoke, sheet]] = await Promise.all([assets, prepareLight()]);
       u.tSmoke.value = smoke;
       sheets = sheet;
       for (const [i, q] of pads.entries()) {
@@ -221,12 +235,15 @@ export const createIce: ActFactory = (canvas, tier) => {
         const ray = new THREE.Raycaster();
         const soles = [...pads, new THREE.Vector2(0, 2.35).rotateAround(new THREE.Vector2(), -0.55)];
         const hits: number[] = [];
+        let started = performance.now();
         for (const { x, y } of soles) {
-          await nextFrame();
+          if (performance.now() - started > 7) {
+            await nextFrame();
+            started = performance.now();
+          }
           ray.set(a.set(x, 400, y), b.set(0, -1, 0));
           hits.push(ray.intersectObject(land, true)[0]?.point.y ?? 0);
         }
-        await nextFrame();
         FLOOR = Math.max(...hits);
         // Level the snow locally beneath all three skids. Blend back to the
         // scanned surface beyond the pad, preserving the surrounding ridges.
@@ -277,14 +294,6 @@ export const createIce: ActFactory = (canvas, tier) => {
           roughnessFactor = mix(mix(roughnessFactor, .12, damp_), .62, rime); metalnessFactor *= 1. - rime; normal = rough3(normal, rime * (.006 * fine + .010 * fern));
           totalEmissiveRadiance += vec3(.9,1.,1.1) * rime * step(.992, h21(floor(vAt.xz * 90. + vAt.y * 70.))) * .7 * pow(max(dot(normal, normalize(vViewPosition)), 0.), 6.);`);
       });
-      const s = new THREE.Scene();
-      const m = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, toneMapped: false,
-        vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-        fragmentShader: `#define OCT 3\n${NOISE}${SKY} varying vec3 vD; void main(){ vec3 d = normalize(vD); gl_FragColor = vec4(d.y > 0. ? skyCol(d) : vec3(.34,.40,.46), 1.); }` }));
-      s.add(m);
-      await lightFrom(renderer, scene, s, 0.02);
-      m.geometry.dispose();
-      retire(renderer, m.material as THREE.Material);
       await grade.warm(scene, cam);
       done(1);
     },

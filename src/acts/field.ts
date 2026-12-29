@@ -25,7 +25,14 @@ export const FIELD_SKY = /* glsl */ `
  * Light inside a crop. Leaves absorb along the sun's path (Beer and Lambert), so the same call
  * shades the plants, the soil, the grass, the pollen and the shafts in the fog.
  */
+// Signed distance through a 30 m turn. Every part of the wake samples the
+// same curve behind the front bumper, including when the scroll reverses.
+export const TRACK = /* glsl */ `
+  uniform float uTurnDistance;
+  float pathX(float z){ return -8.8*smoothstep(0.,30.,uTurnDistance-z); }
+`;
 export const FIELD_LIGHT = /* glsl */ `
+  ${TRACK}
   uniform float uS;
   const float CROP = 2.12;
   vec3 sunCol(){ return vec3(2.35, 2.02, 1.52); }
@@ -129,7 +136,7 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
       float h = max(P.y, 0.);
       float rho = .0042 * exp(-h / 1.7) * (.25 + 1.5 * n) + .00062 * exp(-h / 11.);
       // dust hanging in the lane behind the truck
-      rho += uWake * .034 * exp(-P.x * P.x * .22) * exp(-h * .95) * smoothstep(2., 7., P.z) * exp(-max(P.z, 0.) * .05) * (.3 + 1.4 * n);
+      if (P.z > 2.) rho += uWake * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., P.z) * exp(-max(P.z, 0.) * .05) * (.3 + 1.4 * n);
       float lit = P.y < CROP ? shaft(P) : 1.;
       float k = exp(-rho * dt);
       L += T * (1. - k) * (S * lit + A); T *= k;
@@ -186,6 +193,16 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     #endif
     float wake = uWake * exp(-pow(abs(z - 5.) * .13, 2.)) * exp(-(abs(x) - ${EDGE}) * .55);
     q.z += wake * h * h * .5; q.x += sign(x) * wake * h * h * .36 + wake * sin(uT * 17. + r.w * 30.) * h * .06;
+    if (uTurnDistance > 0. && x < 0. && z > -3.4) {
+      float lateral = x-pathX(z);
+      float hit = (1.-smoothstep(1.06,1.64,abs(lateral)))*smoothstep(-3.4,-1.5,z);
+      float crush = hit*(1.-.12*smoothstep(3.,8.,z));
+      float bend = q.y*crush;
+      q.x += sign(lateral)*bend*(.22+.22*r.w);
+      q.z -= bend*.72;
+      q.y *= 1.-.95*crush;
+      m = normalize(m+vec3(0.,crush*.7,-crush*.4));
+    }
     q += vec3(x, hill, z); vW = q; vN = m; vLeaf = uv;
     #ifndef DETAIL
       // past the first rows a leaf is a few pixels wide: light it per vertex
@@ -331,7 +348,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
       const e = VP.elements, to = live.array as Float32Array, { x: cx, y: cy, z: cz } = cam.position;
       const z0 = Math.floor((cz + back - S) / step) * step + S, dy = (1.2 - cy) ** 2;
       // Below the tassels the first rows hide everything behind them.
-      const rows = Math.min(l.rows, Math.ceil(10 + 90 * Math.max(0, Math.min(1, (cy - 2) / 1.2))));
+      const rows = Math.min(l.rows, Math.ceil(10 + Math.abs(cx)/ROW + 90 * Math.max(0, Math.min(1, (cy - 2) / 1.2))));
       let m = 0;
       for (let i = 0; i < rows; i++)
         for (let s = -1; s < 2; s += 2) {

@@ -224,7 +224,7 @@ function spaceAct(crossing: boolean): ActFactory {
       async load(report) {
         if (!crossing) {
           const [asset, port, suit, planet, rings] = await Promise.all([
-            loadLocal("ring","station"), loadLocal("idss"), loadLocal("eva"),
+            loadLocal("ring","station"), loadLocal("idss"), loadLocal("astronaut"),
             loadTexture("/models/local/saturn.jpg").catch(() => null),
             loadTexture("/models/local/bands.png").catch(() => null),
           ]);

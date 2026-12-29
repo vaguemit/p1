@@ -1,4 +1,4 @@
-import { weather } from "./effects";
+import { coated, weather } from "./effects";
 import * as THREE from "three";
 import { eachMesh, lerp, ramp } from "./kit";
 
@@ -78,9 +78,28 @@ export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Grou
     side.add(bolts);
     rig.add(side);
   }
+  const joint = (name:string) => suit?.getObjectByName(name);
+  const limbs = [-1,1].map(side => ({
+    side, shoulder:joint("Shoulder"+side), elbow:joint("Elbow"+side),
+    hip:joint("Hip"+side), knee:joint("Knee"+side),
+  }));
+  const helmet = joint("Helmet");
   if (suit) {
-    suit.scale.setScalar(.0105);
-    suit.rotation.set(.1,-.48,-.57);
+    suit.scale.setScalar(1.72);
+    suit.rotation.set(.12,-.86,-.23,"YXZ");
+    eachMesh(suit, (mesh,mat) => {
+      mesh.frustumCulled = false;
+      const surface = coated(mat,{clearcoat:.12,clearcoatRoughness:.2,anisotropy:.14});
+      mesh.material = surface;
+      mat.dispose();
+      weather(surface,"pressureSuit",{},`
+        float seam = grime(vAt*32.,face);
+        float fabric = smoothstep(.025,.24,diffuseColor.r-diffuseColor.b);
+        diffuseColor.rgb *= .92+.14*seam;
+        roughnessFactor = mix(.27,.79,fabric);
+        metalnessFactor = .35*(1.-fabric);
+        normal = rough3(normal,.00065*seam*fabric);`);
+    });
     rig.add(suit);
   }
   scene.add(rig);
@@ -97,6 +116,17 @@ export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Grou
     right.quaternion.multiply(roll);
     for (const rim of rims) if (rim) rim.position.y = -.094*lock;
     beacon.emissive.setHex(lock>.96?0x52eac1:0xff761b);
-    if (suit) suit.position.set(-1.3+.55*align,.48+.065*Math.sin(time*.46),-2.7-.8*contact);
+    if (suit) {
+      suit.rotation.y = -.86-.42*align+.048*Math.sin(time*.43);
+      suit.position.set(-1.3+.55*align,.47+.06*Math.sin(time*.46),-2.7-1.1*contact);
+      if (helmet) helmet.rotation.y = .23+.26*contact;
+      for (const {side,shoulder,elbow,hip,knee} of limbs) {
+        const drift = .06*Math.sin(time*.75+side);
+        if (shoulder) shoulder.rotation.x = side*(.87+drift-.32*align);
+        if (elbow) elbow.rotation.y = side*(.81+drift+.3*contact);
+        if (hip) hip.rotation.z = .32+side*.19+drift;
+        if (knee) knee.rotation.z = -.61+side*.16-drift;
+      }
+    }
   };
 }
