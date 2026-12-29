@@ -76,7 +76,9 @@ export const createIce: ActFactory = (canvas, tier) => {
           float radius = length(delta);
           float edge = abs(sin(atan(delta.y,delta.x + .00001)*4. + 2.3*fbm(vW.xz*4.))) * radius;
           float fault = (1. - smoothstep(.012,.025 + px*3.,edge)) * (1. - smoothstep(1.7,2.1,radius/max(.01,uFracture)));
-          c *= 1. - .57 * fault * near;
+          float contact = (1.-smoothstep(.24,.88,radius))*uFracture;
+          c *= (1. - .79 * fault * near) * (1. - .58 * contact);
+          c += vec3(.027,.092,.12)*fault*(1.-contact);
         }
         // snow crawling over the ground
         float drift_ = fbm(vec2(vW.x * .05 - uT * .9, vW.z * .16 + uT * .12)); c = mix(c, mist(V) * 1.05, smoothstep(.52, .8, drift_) * .35 * smoothstep(3., 30., dist));
@@ -342,7 +344,7 @@ export const createIce: ActFactory = (canvas, tier) => {
       cold.value = ramp(p, 0.38, 0.76) * (1 - ramp(p, 0.79, 0.87));
       jetMat.uniforms.uGo!.value = burnUp * (0.94 + 0.06 * Math.sin(t * 41));
       jets.forEach((j) => (j.visible = burnUp > 0.02));
-      u.uBlow.value = window4(p, 0.2, 0.29, 0.345, 0.42) + window4(p, 0.785, 0.82, 0.85, 0.92);
+      u.uBlow.value = window4(p, 0.2, 0.29, 0.324, 0.388) + window4(p, 0.785, 0.82, 0.85, 0.92);
       blast.visible = u.uBlow.value > 0.01;
       burn.position.set(ship.position.x, ship.position.y + 0.6, ship.position.z);
       burn.intensity = 40 * u.uBlow.value;

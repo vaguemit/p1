@@ -20,7 +20,7 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Farmhouse", vh: 145 },
   { id: "earth", label: "Cornfield", vh: 480 },
   { id: "launch", label: "Launch", vh: 165 },
-  { id: "orbit", label: "Endurance", vh: 200 },
+  { id: "orbit", label: "Endurance", vh: 360 },
   { id: "wormhole", label: "Wormhole", vh: 165 },
   { id: "water", label: "Water", vh: 860 },
   { id: "ice", label: "Ice", vh: 440 },

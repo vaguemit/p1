@@ -1,7 +1,8 @@
 import * as THREE from "three";
+import { docking, saturn } from "./docking";
 import { weather } from "./effects";
 import type { ActFactory } from "@/stage/types";
-import { Grade, NOISE, disposeAll, eachMesh, lerp, loadLocal, bake, makeRenderer, ramp } from "./kit";
+import { Grade, NOISE, disposeAll, eachMesh, lerp, loadTexture, loadLocal, bake, makeRenderer, ramp } from "./kit";
 
 // Film plane coordinates in units of focal length. Keeping the star grid in
 // angular space lets the camera roll without resampling a low-res sky map.
@@ -185,11 +186,14 @@ function spaceAct(crossing: boolean): ActFactory {
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(42, 1, .5, 600);
     const gate = new THREE.Vector2();
+    const globe = { value: null as THREE.Texture | null }, bands = { value: null as THREE.Texture | null };
+    const approach = { value: 0 };
+    let dock: ReturnType<typeof docking> | undefined;
     const progress = { value: 0 };
     const panorama = { value: null as THREE.Texture | null };
     let atlas: THREE.WebGLRenderTarget | undefined;
     const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { gate: { value: gate }, progress, panorama },
+      uniforms: { gate: { value: gate }, progress, panorama, globe, bands, approach },
       depthWrite: false,
       vertexShader: `
         varying vec2 film;
@@ -198,9 +202,9 @@ function spaceAct(crossing: boolean): ActFactory {
       fragmentShader: `#define OCT ${tier.name === "high" ? 6 : tier.name === "mid" ? 4 : 3}
         ${NOISE}
         ${sky}
-        ${crossing ? throat : horizon}
+        ${crossing ? throat : horizon + saturn}
         void main() {
-          gl_FragColor=vec4(landscape(film*gate),1.);
+          gl_FragColor=vec4(${crossing ? "" : "approach > 0. ? saturnView(film*gate) : "}landscape(film*gate),1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -219,7 +223,18 @@ function spaceAct(crossing: boolean): ActFactory {
     return {
       async load(report) {
         if (!crossing) {
-          const asset = await loadLocal("ring", "station");
+          const [asset, port, suit, planet, rings] = await Promise.all([
+            loadLocal("ring","station"), loadLocal("idss"), loadLocal("eva"),
+            loadTexture("/models/local/saturn.jpg").catch(() => null),
+            loadTexture("/models/local/bands.png").catch(() => null),
+          ]);
+          globe.value = planet;
+          bands.value = rings;
+          if (port) dock = docking(scene,port.model,suit?.model);
+          else if (suit) {
+            suit.model.visible = false;
+            scene.add(suit.model);
+          }
           if (!asset) throw new Error("Station model unavailable");
           const model = asset.model;
           const bounds = new THREE.Box3().setFromObject(model);
@@ -276,9 +291,15 @@ function spaceAct(crossing: boolean): ActFactory {
       frame(_dt,t) {
         progress.value = p;
         if (!crossing) {
-          const arc = ramp(p,0,1);
-          const distance = lerp(195,74,arc) / Math.min(1,cam.aspect);
+          const cut = !!dock && p >= .6;
+          const arc = ramp(p,.09,dock ? .58 : 1);
+          carrier.visible = !cut;
+          approach.value = cut && globe.value && bands.value ? .01+.99*ramp(p,.6,.99) : 0;
+          grade.u.uFade!.value = dock ? 1-ramp(Math.abs(p-.6),0,.043) : 0;
+          dock?.(p,cam.aspect,t);
+          const distance = lerp(223,74,arc) / Math.min(1,cam.aspect);
           carrier.position.set((.3-.44*arc)*gate.x*distance, (.11-.13*arc)*gate.y*distance, -distance);
+          if (cut) carrier.position.set(0,0,-5);
           key.position.copy(carrier.position).add(sunOffset);
           carrier.rotation.set(.4-.61*arc, -1.08+1.35*arc,.36-.23*arc,"YXZ");
           spin.rotation.z = -.11*t - 1.9*p;

@@ -24,8 +24,8 @@ export default function Resume() {
         <h2>Projects</h2>
         {Object.values(projects).map((p) => (
           <article key={p.name}>
-            <h3>{p.name}</h3>
-            <p className="when">{p.role}, {p.dates}</p>
+            <h3><a href={p.href} target="_blank" rel="noreferrer">{p.name}</a></h3>
+            <p className="when">{[p.role,p.dates].filter(Boolean).join(", ")}</p>
             <p>{p.line}</p>
             <ul>{p.points.map((x) => <li key={x}>{x}</li>)}</ul>
             <p className="tech">{p.tech}</p>

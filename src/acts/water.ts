@@ -776,8 +776,9 @@ ${NOISE}
       const portrait = clamp((1 - cam.aspect) / 0.5);
       if (portrait > 0) {
         const follow = portrait * window4(p, 0.31, 0.385, 0.49, 0.59);
-        const target = buddyPos.clone().applyMatrix4(cam.matrixWorldInverse);
-        cam.rotateY(-Math.atan2(target.x, Math.max(1, -target.z)) * follow * 0.68);
+        const target = v1.set(0,1.4,0).lerp(buddyPos,.48).applyMatrix4(cam.matrixWorldInverse);
+        cam.translateZ(12 * follow);
+        cam.rotateY(-Math.atan2(target.x, Math.max(1, -target.z)) * follow * .93);
         cam.fov += 10 * portrait * window4(p, 0.08, 0.16, 0.51, 0.66);
       }
       // engines at full: the lens opens and the ground shakes, then both let go as it climbs
@@ -786,7 +787,7 @@ ${NOISE}
       cam.rotateX(s.y);
       punch(cam, 3 * window4(p, 0.885, 0.905, 0.915, 0.95), s.roll);
       cam.updateMatrixWorld();
-      offset(cam, W, H, shift(p));
+      offset(cam, W, H, shift(p) - (cam.aspect > 1.1 ? .033 * window4(p,.32,.37,.48,.52) : 0));
       grade.haze(0, cam, hot.set(-2.9, probe.position.y - 0.6, 0), [2.6, shared.uEngine.value * 1.6]);
       grade.haze(1, cam, hot.set(2.9, probe.position.y - 0.6, 0), [2.6, shared.uEngine.value * 1.6]);
       grade.shine(cam, shared.uSun.value, 0.02 * (1 - shared.uStorm.value), 0.02 * (1 - shared.uStorm.value));

@@ -1,5 +1,6 @@
 /** Single source for every word on the site. Facts come from the two resumes; nothing here is invented. */
 export type Project = {
+  href: string;
   name: string;
   role: string;
   dates: string;
@@ -38,8 +39,9 @@ export const codeforces = {
   solved: "1000+ problems solved across Codeforces, LeetCode, CSES, USACO, CodeChef and more",
 };
 
-export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas", Project> = {
+export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas" | "blackhole", Project> = {
   aegis: {
+    href: "https://github.com/vaguemit/Aegis",
     name: "AegisPath",
     role: "Solo and lead developer",
     dates: "June 2026 to present",
@@ -52,6 +54,7 @@ export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas", Project>
     tech: "Python, PyTorch Geometric, FastAPI, React, Docker",
   },
   ghost: {
+    href: "https://ghost-desk.app",
     name: "GhostDesk",
     role: "Founder and solo developer",
     dates: "Feb 2026 to present",
@@ -64,6 +67,7 @@ export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas", Project>
     tech: "Electron, TypeScript, C++, Deepgram, Redis, Vercel",
   },
   sentinel: {
+    href: "https://github.com/vaguemit/Sentinel",
     name: "Sentinel",
     role: "Solo and lead developer",
     dates: "Mar to May 2026",
@@ -76,6 +80,7 @@ export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas", Project>
     tech: "Python, YOLOv8, MediaPipe, OpenCV, ChromaDB, Ollama",
   },
   atlas: {
+    href: "https://github.com/vaguemit/AlgoAtlas",
     name: "AlgoAtlas",
     role: "Solo and lead developer",
     dates: "Jan to Apr 2025",
@@ -86,6 +91,15 @@ export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas", Project>
       "AI hints and code review that cut resolution time by about 30%.",
     ],
     tech: "Node.js, PostgreSQL, React, Docker, Redis",
+  },
+  blackhole: {
+    name: "BlackHole",
+    href: "https://github.com/vaguemit/BlackHole",
+    role: "Browser simulation",
+    dates: "",
+    line: "Trace light around a spinning black hole and follow it across the event horizon.",
+    points: ["The simulation runs in real time in the browser and responds to a tap or click."],
+    tech: "WebGL 2, GLSL, TypeScript",
   },
 };
 
