@@ -1,5 +1,5 @@
 /** Reads the scenes' files and decodes their pictures away from the page, which stays free to draw. */
-export type FileRequest = { id: number; url: string };
+export type FileRequest = { id: number; priority: RequestPriority; url: string };
 export type FileReply = { id: number; bytes?: ArrayBuffer; pictures?: Record<number, ImageBitmap>; error?: string };
 
 const AS_STORED: ImageBitmapOptions = { premultiplyAlpha: "none", colorSpaceConversion: "none" };
@@ -23,10 +23,10 @@ async function unpack(bytes: ArrayBuffer): Promise<Record<number, ImageBitmap>> 
   return out;
 }
 
-self.onmessage = async ({ data: { id, url } }: MessageEvent<FileRequest>) => {
+self.onmessage = async ({ data: { id, url, priority } }: MessageEvent<FileRequest>) => {
   const answer = (reply: FileReply, give: Transferable[] = []) => (self as unknown as Worker).postMessage(reply, give);
   try {
-    const file = await fetch(url);
+    const file = await fetch(url, { priority });
     if (!file.ok) throw new Error(`${url}: ${file.status}`);
     if (url.endsWith(".glb")) {
       const bytes = await file.arrayBuffer(), pictures = await unpack(bytes);
