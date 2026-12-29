@@ -242,8 +242,14 @@ export function Journey() {
         const on = b.act === actRef.current && ready.current;
         const a = on ? sm(p, b.t[0], b.t[1]) : 0, z = on ? sm(p, b.t[2], b.t[3]) : 1;
         const o = a * (1 - z) * (1 - cover);
-        put(el, "opacity", o.toFixed(3));
-        put(el, "visibility", o < 0.02 ? "hidden" : "visible");
+        // Rasterize the large rating and its gradient while the field loads.
+        // Keep the layer available for reverse scrubbing, with no hidden tab stops.
+        const fieldCopy = b.act === "earth" && actRef.current === "earth";
+        const hidden = o < .02;
+        if (el.inert !== hidden) el.inert = hidden;
+        const prime = fieldCopy && !ready.current && cover === 1;
+        put(el, "opacity", prime ? ".006" : hidden ? "0" : o.toFixed(3));
+        put(el, "visibility", hidden && !fieldCopy ? "hidden" : "visible");
         put(el, "--y", `${((1 - a) * 26 - z * 26).toFixed(1)}px`);
       });
       const pins = ready.current ? live.current?.pins?.() : undefined;
