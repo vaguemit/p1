@@ -276,6 +276,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         float nl = max(uSun.y, .03) * 1.15 + .22;
         // corn canopy: rows, plants, and broad patches, each fading to its average before it can alias
         float corn = smoothstep(${(EDGE - 0.05).toFixed(2)}, ${(EDGE + 0.05).toFixed(2)}, ax) * smoothstep(.02, .3, vTop) * (1. - yard(vW.xz));
+        if (corn > 0.) {
         float rowNoise = vn(q * vec2(.46,.09)) - .5;
         float row = mix(.5, .5 + .5 * cos(q.x * 8.267 + rowNoise*1.65), 1. - smoothstep(.07,.29,px));
         float plant = mix(.5, vn(q * vec2(5.2, 4.4)), smoothstep(.3, .07, max(px, pz * .4)));
@@ -318,6 +319,14 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           can = mix(floor_, can, smoothstep(.35,.85,vLift));
         #endif
         alb = mix(alb, can, corn);
+        }
+        #ifndef FIELD
+          vec2 trail = vW.xz - vec2(13.1,-16.);
+          float tracks = abs(abs(trail.y + .64*trail.x + .011*trail.x*trail.x)-1.4);
+          float wear = (1.-smoothstep(.12,.42,tracks+.12*(tuft-.5)))*smoothstep(-9.,-3.,trail.x);
+          alb = mix(alb,dirt*.74,wear*.67);
+          alb *= 1.-.67*exp(-dot(trail,trail*vec2(.104,.21)));
+        #endif
         // the crop's own shadow across the verge and road
         float reach = ${TOP.toFixed(1)} * abs(uSun.x) / max(uSun.y, .1), side = sign(uSun.x) * q.x;
         float sh = smoothstep(${EDGE.toFixed(2)} - reach - .35, ${EDGE.toFixed(2)} - reach + .35, side + (vn(vec2(q.y * 2.6, 1.)) - .5) * .9) * (1. - corn) * (1. - yard(vW.xz)) * step(side, ${EDGE.toFixed(2)});
@@ -581,6 +590,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const cA = new THREE.Color(), cB = new THREE.Color();
   const tri = (out: THREE.Color, d: number, ...[a,b,c]: [number,number,number]) => (d < 1 ? out.set(a).lerp(cB.set(b), d) : out.set(b).lerp(cB.set(c), d - 1));
 
+  let combine: THREE.Group | undefined;
   function pose(dt: number, t: number) {
     T += cruise(p) * dt;
     const X = drive(p), S = X + T;
@@ -590,6 +600,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const v = clamp(Math.abs(dS) / Math.max(dt, 1e-3) / 17);
     u.uT.value = t;
     u.uS.value = S;
+    if (combine && !home) {
+      combine.position.z = S - 82;
+      combine.visible = combine.position.z < 12;
+    }
     if (dt === 0) u.uWake.value = cruise(p) / 17;
     else u.uWake.value += (Math.max(v, cruise(p) / 17) - u.uWake.value) * (1 - Math.exp(-dt * 1.6));
     u.uHouse.value = home ? -27 : -10000;
@@ -624,7 +638,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const narrow = 1 - ramp(W/H,.5,1.45);
     drone.position.set(
       (3.65*Math.sin(9*p+.7) + Math.sin(t*.4)*.45)*(1-.7*narrow) - leave*42,
-      lerp(15.7, 5.55, chase) + .81*window4(p,.45,.54,.62,.72) + Math.sin(t*.57+1)*.22 + leave*26,
+      lerp(15.7, 5.84, chase) + .81*window4(p,.45,.54,.62,.72) + Math.sin(t*.57+1)*.22 + leave*26,
       lerp(-29, -13, chase) + Math.sin(t*.33)*.77 - leave*85 - narrow*21,
     );
     drone.rotation.set(.075 - .15*chase - .12*leave, Math.PI - .51*Math.cos(9*p+.7) + leave*.5, bank, "YXZ");
@@ -657,15 +671,30 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   return {
     async load(onProgress) {
       // The shaders already in the scene compile while the models download.
-      u.tSmoke.value = await loadSmoke();
+      const smoke = loadSmoke();
       grade.prepare(scene, cam);
       let done = 0;
-      const tick = <T,>(q: Promise<T>) => q.then((x) => (onProgress(++done / 4), x));
-      const [tm, dm, hm] = await Promise.all([
-        tick(loadLocal("truck", "truck").then((x) => x!.model)), tick(loadModel("drone")), tick(home ? loadLocal("house", "house").then((x) => x!.model) : Promise.resolve(new THREE.Group())),
+      const tick = <T,>(q: Promise<T>) => q.then((x) => (onProgress(++done * .16), x));
+      const [tm, dm, hm, maize, plants, texture, machine] = await Promise.all([
+        tick(loadLocal("truck", "truck").then((x) => x!.model)), tick(home ? Promise.resolve(new THREE.Group()) : loadModel("drone")), tick(home ? loadLocal("house", "house").then((x) => x!.model) : Promise.resolve(new THREE.Group())),
+        home ? tick(loadLocal("corn")) : null,
+        home ? null : tick(plantField(scene, tier, u, cornGeometry)),
+        smoke, loadLocal("combine"),
       ]);
+      if (machine) {
+        combine = machine.model;
+        combine.scale.setScalar(5.85);
+        combine.rotation.y = home ? -.94 : -.22;
+        combine.position.set(home ? 13.1 : 6.7, .015, home ? -16 : -82);
+        eachMesh(combine, (mesh,mat) => {
+          mesh.castShadow = mesh.receiveShadow = tier.name === "high";
+          mat.metalness = .16;
+          mat.roughness = .64;
+        });
+        scene.add(combine);
+      }
+      u.tSmoke.value = texture;
       if (home) {
-        const maize = await tick(loadLocal("corn"));
         if (maize && cornSets[0]) {
           // twice the leaves of ours, so half the plants
           const old = cornSets[0].geometry, all = old.getAttribute("inst"), few: number[] = [];
@@ -680,7 +709,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         pose(0, 0);
         airRT = await bakeAir(renderer, u.uSun.value);
         u.tAir.value = airRT.texture;
-        field = await tick(plantField(scene, tier, u, cornGeometry));
+        field = plants!;
       }
       truck.add(tm);
       dm.scale.setScalar(1.14);
@@ -776,6 +805,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       retire(renderer, em);
       lastS = drive(p);
       pose(0, 0);
+      onProgress(.82);
       await grade.warm(scene, cam);
       onProgress(1);
     },
