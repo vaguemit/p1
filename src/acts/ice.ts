@@ -12,6 +12,9 @@ const SKY = /* glsl */ `
     vec3 c = mix(mist(d), vec3(.13,.18,.25), 1. - exp(-y * 3.)); c = mix(c, mix(vec3(.17,.21,.27), vec3(.62,.66,.70), m), smoothstep(.35, .72, n) * smoothstep(0., .2, y) * .8);
     c += vec3(1.,.88,.70) * pow(max(dot(d, uSun), 0.), 40.) * .7; return mix(c, vec3(.002,.004,.010), uUp); }`;
 
+/** Cuts: a skid breaking the ice, back out for the text, frost coming off the hull, and the climb. */
+const CUTS = [0.336, 0.392, 0.748, 0.806] as const;
+
 export const createIce: ActFactory = (canvas, tier) => {
   const renderer = makeRenderer(canvas, tier);
   const scene = new THREE.Scene();
@@ -73,7 +76,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         // Light sinks into snow and ice and comes out further on: blue travels furthest, so shadow edges turn blue.
         vec3 spread = mix(vec3(.10,.22,.34), vec3(.16,.42,.58), 1. - snow), soft = max((dot(n, uSun) + spread) / (1. + spread), 0.); soft = mix(vec3(nl), soft * soft * mix(1., bed, .6), .72);
         vec3 c = alb * (S * soft + A * (.6 + .4 * n.y)); c += vec3(.030,.105,.140) * pow(max(dot(V, uSun), 0.), 3.) * (1. - max(n.y, 0.) * .7) * (.4 + .6 * (1. - snow)); vec3 h = normalize(uSun - V); c += (1. - snow) * S * pow(max(dot(n, h), 0.), 70.) * .7 + mist(reflect(V, n)) * (1. - snow) * .16 * pow(1. - max(dot(n, -V), 0.), 3.);
-        c += snow * near * step(.985, h21(floor(vW.xz * 26.))) * pow(max(dot(n, h), 0.), 12.) * 1.2;
+        float far_ = smoothstep(7., 13., dist); c += snow * near * (step(.985, h21(floor(vW.xz * 26.))) * far_ + step(.988, h21(floor(vW.xz * 110.))) * (1. - far_) * 1.4 * smoothstep(2.4, 4.6, dist)) * pow(max(dot(n, h), 0.), 12.) * 1.2;
         // Angular faults propagate through the surface as the skids take weight.
         if (uFracture > 0. && dot(vW.xz,vW.xz) < 36.) {
           vec2 a = vW.xz - uPads[0], b = vW.xz - uPads[1];
@@ -123,10 +126,10 @@ export const createIce: ActFactory = (canvas, tier) => {
   scene.add(blast);
   const chips = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
     new THREE.MeshStandardMaterial({ color: 0xaac6d4, roughness: 0.31, flatShading: true }),
-    tier.name === "low" ? 16 : 48);
+    tier.name === "low" ? 28 : 96);
   const chip = new THREE.Object3D();
-  let lastAge = -1;
-  const seeds = Array.from({ length: chips.count }, () => [r() * Math.PI * 2, 0.4 + r(), 0.04 + r() * 0.1] as const);
+  let lastAge = -1, take = -1;
+  const seeds = Array.from({ length: chips.count }, () => [r() * Math.PI * 2, 0.4 + r(), 0.012 + 0.075 * Math.pow(r(), 3)] as const);
   chips.frustumCulled = false;
   scene.add(chips);
 
@@ -172,14 +175,20 @@ export const createIce: ActFactory = (canvas, tier) => {
     { p: 0.13, pos: [7.5, 2.4, 17.6], at: [-140, 44, -275], fov: 37 },
     { p: 0.2, pos: [9.5, 2.4, 17.8], at: [-8, 28, -150], fov: 38 },
     { p: 0.27, pos: [12, 2.5, 18.2], at: [20, 13, -58], fov: 39 },
-    { p: 0.36, pos: [14, 2.5, 18.5], at: [0, 1.7, 0], fov: 37 },
+    { p: CUTS[0], pos: [13.4, 2.5, 18.4], at: [4, 3.4, -8], fov: 38 },
+    { p: CUTS[0] + 0.0001, pos: [-5.0, 0.62, 5.3], at: [-1.9, 0.75, 1.7], fov: 38 },
+    { p: CUTS[1], pos: [-5.5, 0.5, 4.5], at: [-1.95, 0.5, 1.9], fov: 33 },
+    { p: CUTS[1] + 0.0001, pos: [13, 2.4, 18.4], at: [0, 1.7, 0.2], fov: 37 },
     { p: 0.52, pos: [7.5, 1.9, 17.5], at: [0.3, 1.6, 1], fov: 37 },
     { p: 0.62, pos: [-8, 1.9, 16.5], at: [0, 1.7, 1], fov: 38 },
-    { p: 0.78, pos: [-13, 2.2, 16], at: [0, 2.2, 0], fov: 38 },
+    { p: CUTS[2], pos: [-11.5, 2.1, 16], at: [0, 1.9, 0.6], fov: 38 },
+    { p: CUTS[2] + 0.0001, pos: [-5.6, 1.25, 5.8], at: [-0.7, 1.55, 0.6], fov: 34 },
+    { p: CUTS[3], pos: [-6.1, 0.95, 4.6], at: [-0.9, 1.45, 0.2], fov: 34 },
+    { p: CUTS[3] + 0.0001, pos: [-13, 2.2, 16], at: [0, 2.2, 0], fov: 38 },
     { p: 0.88, pos: [-15, 2.4, 20], at: [0, 9, -6], fov: 42 },
     { p: 1.0, pos: [-15, 3, 22], at: [6, 120, -90], fov: 40 },
   ]);
-  const shift = steps([[0, 0], [0.28, 0], [0.37, 0.16], [0.68, 0.16], [0.79, 0], [1, 0]]);
+  const shift = steps([[0, 0], [CUTS[1], 0], [CUTS[1] + 0.0001, 0.16], [CUTS[2], 0.16], [CUTS[2] + 0.0001, 0], [1, 0]]);
 
   grade.movers = [{ body: ship, r: 8 }];
   // The environment depends only on the initial sky. Build its filtered
@@ -309,6 +318,11 @@ export const createIce: ActFactory = (canvas, tier) => {
     },
     frame(dt, t) {
       pointer.step(dt);
+      const next = CUTS.filter((c) => p > c).length;
+      if (next !== take) {
+        take = next;
+        grade.cut();
+      }
       // arrival eases to nothing at the ground; departure builds from nothing
       const k = 1 - Math.pow(1 - clamp(p / 0.35), 1.9), out = clamp((p - 0.8) / 0.2);
       way.getPointAt(clamp(k), a);
@@ -330,15 +344,26 @@ export const createIce: ActFactory = (canvas, tier) => {
       const land = clamp((p - 0.346) / 0.075), give = Math.exp(-land * 4) * Math.sin(land * 15) * 0.16 * (p > 0.346 && p < 0.79 ? 1 : 0);
       craftBody.position.y = -give;
       craftBody.scale.set(1 + give * 0.05, 1 - give * 0.12, 1 + give * 0.05);
-      const age = clamp((p - 0.348) / 0.075);
-      chips.visible = age > 0;
+      // chips jump from under the skids, and later the frost lets go of the hull in flakes
+      const shed = clamp((p - 0.782) / 0.07), age = shed > 0 ? 1 + shed : clamp((p - 0.348) / 0.075);
+      chips.visible = age > 0 && shed < 1;
       if (chips.visible && age !== lastAge) {
         lastAge = age;
         seeds.forEach(([angle, speed, size], i) => {
+          if (shed > 0) {
+            const fall = Math.max(0, shed * 2.2 - (i % 12) * 0.09), side = i % 2 ? 1 : -1;
+            chip.position.set(side * (1.3 + 0.7 * Math.abs(Math.cos(angle * 5))), Math.max(0.03, 1.15 + speed * 0.5 - 1.6 * fall * fall), Math.sin(angle) * 4.6).applyAxisAngle(UP, 0.55);
+            chip.rotation.set(angle + fall * 5 * speed, angle, fall * 3);
+            chip.scale.set(size * 1.1, 0.16 * size, size * 1.4).multiplyScalar(fall > 0 ? 1 : 0);
+            chip.updateMatrix();
+            chips.setMatrixAt(i, chip.matrix);
+            return;
+          }
           const pad = pads[i % 2]!;
-          const radius = 0.33 + speed * age * (2 - age);
-          chip.position.set(pad.x + radius * Math.cos(angle), 1.8 * age * (1 - age) * speed, pad.y + radius * Math.sin(angle));
-          chip.rotation.set(angle + speed * age * 5, angle, speed * age * 3);
+          // thrown out, down again well before we leave the shot, and left lying
+          const air = Math.min(1, age * (1.7 + speed * 0.6)), radius = 0.3 + 1.1 * speed * air * (1.6 - 0.6 * air);
+          chip.position.set(pad.x + radius * Math.cos(angle), Math.max(size * 0.3, 1.5 * air * (1 - air) * speed), pad.y + radius * Math.sin(angle));
+          chip.rotation.set(angle + speed * air * 9, angle, speed * air * 6);
           chip.scale.set(size, 0.46 * size, size * 1.5);
           chip.updateMatrix();
           chips.setMatrixAt(i, chip.matrix);
@@ -382,6 +407,9 @@ export const createIce: ActFactory = (canvas, tier) => {
       g.uGrain!.value = 0.006;
       g.uFade!.value = 0.28 * (1 - ramp(p, 0, 0.08)) + 0.65 * ramp(p, 0.91, 1);
       g.uBloom!.value = 0.2;
+      const near = take === 1 || take === 3;
+      g.uFocus!.value = near ? cam.position.distanceTo(rail.at) : 24;
+      g.uAperture!.value = near ? 0.5 : 0;
       g.uVignette!.value = 0.42;
       g.uSat!.value = 0.95;
       grade.render(scene, cam, t);
@@ -395,3 +423,5 @@ export const createIce: ActFactory = (canvas, tier) => {
     },
   };
 };
+
+const UP = new THREE.Vector3(0, 1, 0);
