@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { assembly } from "./parts";
 import { AXLE, STERN, loadRanger } from "./ranger";
-import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, disposeAll, ramp, rng, window4 } from "./kit";
+import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, mapNoise, readyNoise, disposeAll, ramp, rng, window4 } from "./kit";
 import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weather } from "./effects";
 
 const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
@@ -347,7 +347,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         vertexShader:"varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
         fragmentShader:"varying vec3 d; void main(){ vec3 n=normalize(d); vec3 c=n.y>0.?mix(vec3(.80,.67,.54),vec3(.16,.24,.36),pow(n.y,.5)):vec3(.27,.22,.18); c+=vec3(5.,3.7,2.4)*pow(max(dot(n,normalize(vec3(78.,30.,-21.))),0.),60.); gl_FragColor=vec4(c,1.); }"}));
       around.add(ball);
-      [u.tSmoke.value] = await Promise.all([smoke, lightFrom(renderer,scene,around,.02)]);
+      [u.tSmoke.value] = await Promise.all([smoke, lightFrom(renderer,scene,around,.02), readyNoise(renderer)]);
       // The supplied Ranger rides on the nose, belly to the tower, standing on its stern.
       const { model } = await crew;
       model.rotation.set(-Math.PI/2,0,Math.PI);
@@ -359,6 +359,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       heights.forEach((_,i)=>{ends(i);lines.add(from,plug,1.22);});
       lines.settle(wind);
       rail.apply(cam,0);
+      mapNoise(scene);
       await grade.warm(scene,cam);
       report(1);
     },
