@@ -1,5 +1,7 @@
 # Cinematic updates
 
+> Later work on 30 December (new chase, launch, ocean and ice shots, live sound, speed) is in [REPORT.md](REPORT.md). In the docking section below, the lander has since been replaced by the supplied Ranger.
+
 The original portfolio including its models is tagged `pre-chat`. The new five runtime assets are on main. The changes here keep ten chapters, with the orbital transfer and docking inside Endurance. The room, its assets and the black hole renderer are unchanged. The public repository includes the supplied models at the owner's request. Publication clearances were not verified.
 
 ## Production verification
