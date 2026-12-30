@@ -151,9 +151,9 @@ const OLD_PAINT = /* glsl */ `
   float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
   float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 11., lay.y * .9 + 4.));
   // chalked white under years of slate-green dirt. Rain has pulled it into streaks, and white shows only where it washed or flaked
-  vec3 paint = mix(vec3(.46,.46,.43), vec3(.66,.64,.57), smoothstep(.36, .62, broad));
-  float film = clamp(.92 + 1.5 * (.47 - broad) + side * 1.25 * (run - .46) + .5 * (fine - .5), .22, 1.);
-  paint = mix(paint, mix(vec3(.070,.086,.080), vec3(.128,.108,.076), smoothstep(.42, .66, flake)), film * .94) * (.86 + .3 * fine);
+  vec3 paint = mix(vec3(.38,.44,.40), vec3(.55,.60,.53), smoothstep(.36, .62, broad));
+  float film = clamp(.92 + 1.5 * (.47 - broad) + side * 1.25 * (run - .46) + .5 * (fine - .5), .40, 1.);
+  paint = mix(paint, mix(vec3(.044,.070,.064), vec3(.076,.088,.066), smoothstep(.42, .66, flake)), film * .94) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
   float peel = smoothstep(.560, .576, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
