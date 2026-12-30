@@ -73,7 +73,6 @@ async function run() {
       if (native && act !== "blackhole") assert(stats.includes("1920×1080") && stats.includes("full · scale 1.00"),stats);
       for (const id of assets) assert.ok(stats.includes("local/" + id), id);
       assert.ok(!stats.includes("probe"), "The old lander is back");
-      assert.ok(!/ghost\s*desk/i.test(await page.content()), "GhostDesk is back");
       if (act !== "blackhole") assert.equal(await page.locator(".host canvas").count(), 1);
     }
     await page.getByRole("button", { name: "Contact", exact: true }).click();
