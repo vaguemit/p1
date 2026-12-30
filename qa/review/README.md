@@ -1,5 +1,7 @@
 # Journey frame review
 
+> These sequences predate the current shots. For the current ones, see [before and after](before-after.jpg) and [the report](../REPORT.md).
+
 Chrome at 640 × 310, medium quality. Each chapter was sampled at 60 successive scroll positions. Eight images from each pass appear below without navigation or text overlays. The interval between captures includes GPU readback time and is unsuitable for measuring playback FPS.
 
 [Full measurements](metrics.json) · [Separate playback check](../preview-results.txt)
