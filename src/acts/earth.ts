@@ -684,6 +684,33 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     scene.environmentIntensity = day < 1 ? lerp(1, 0.75, day) : lerp(0.75, 0.1, day - 1);
   }
 
+  // The environment only needs the sun and the atmospheric lookup, so start
+  // its shaders with the model requests. Only one renderer owns this work.
+  async function prepareLight() {
+    pose(0, 0);
+    if (home) u.uDay.value = .6;
+    else {
+      airRT = await bakeAir(renderer, u.uSun.value);
+      u.tAir.value = airRT.texture;
+    }
+    const es = new THREE.Scene();
+    const em = new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, toneMapped: false,
+      vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: `#define OCT 3\n${NOISE}${sky_} varying vec3 vD; void main(){
+          // Pre-filtered sky and one diffuse bounce from the lane and field.
+          vec3 d = normalize(vD);
+          vec2 at = d.xz * (2.4/max(-d.y,.02));
+          vec3 soil = mix(vec3(.245,.16,.088),vec3(.081,.10,.017),smoothstep(2.6,4.,abs(at.x)));
+          vec3 ground = soil*(.85+.53*max(dot(normalize(vec3(d.x,1.,d.z)),uSun),0.));
+          gl_FragColor = vec4(mix(ground,min(skyCol(d),vec3(4.)),smoothstep(-.04,.035,d.y)),1.);
+        }` });
+    const eb = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em);
+    es.add(eb);
+    await lightFrom(renderer, scene, es);
+    eb.geometry.dispose();
+    retire(renderer, em);
+  }
+
   const warm = new THREE.Vector3();
   grade.movers = home ? [] : [{ body: truck, r: 3.4 }, { body: drone, r: 9 }];
   grade.reach = 0.6;
@@ -701,7 +728,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         smoke, loadLocal("combine"),
       ] as const);
       grade.prepare(scene, cam);
-      const [tm, dm, hm, maize, plants, texture, machine] = await assets;
+      const [[tm, dm, hm, maize, plants, texture, machine]] = await Promise.all([assets, prepareLight()]);
       if (machine) {
         combine = machine.model;
         combine.scale.setScalar(5.85);
@@ -727,9 +754,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           }
         }
       } else {
-        pose(0, 0);
-        airRT = await bakeAir(renderer, u.uSun.value);
-        u.tAir.value = airRT.texture;
         field = plants!;
       }
       truck.add(tm);
@@ -806,24 +830,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         const bb = new THREE.Box3().setFromObject(w);
         wheelR = (bb.max.y - bb.min.y) / 2;
       }
-      const es = new THREE.Scene();
-      const em = new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, toneMapped: false,
-        vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-        fragmentShader: `#define OCT 3\n${NOISE}${sky_} varying vec3 vD; void main(){
-            // Pre-filtered sky and one diffuse bounce from the lane and field.
-            vec3 d = normalize(vD);
-            vec2 at = d.xz * (2.4/max(-d.y,.02));
-            vec3 soil = mix(vec3(.245,.16,.088),vec3(.081,.10,.017),smoothstep(2.6,4.,abs(at.x)));
-            vec3 ground = soil*(.85+.53*max(dot(normalize(vec3(d.x,1.,d.z)),uSun),0.));
-            gl_FragColor = vec4(mix(ground,min(skyCol(d),vec3(4.)),smoothstep(-.04,.035,d.y)),1.);
-          }` });
-      pose(0, 0);
-      if (home) u.uDay.value = .6;
-      const eb = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em);
-      es.add(eb);
-      await lightFrom(renderer, scene, es);
-      eb.geometry.dispose();
-      retire(renderer, em);
       lastS = drive(p);
       pose(0, 0);
       onProgress(.82);

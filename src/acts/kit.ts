@@ -466,6 +466,8 @@ export class Grade {
     this.r.setRenderTarget(was);
   }
 
+  private postPrepared = false;
+
   /** Start compiling everything a frame needs, exactly as the frame will use it. Follow with shadersReady. */
   prepare(scene: THREE.Scene, cam: THREE.Camera) {
     const { r } = this;
@@ -475,6 +477,9 @@ export class Grade {
       return;
     }
     this.compileHDR(scene, cam);
+    // The scene gains meshes during loading. The fixed post stack does not.
+    if (this.postPrepared) return;
+    this.postPrepared = true;
     const sheet = (mats: THREE.Material[]) => {
       const s = new THREE.Scene(), g = new THREE.PlaneGeometry(2, 2);
       for (const m of mats) s.add(new THREE.Mesh(g, m));
@@ -527,8 +532,9 @@ export class Grade {
   private motion(cam: THREE.PerspectiveCamera, t: number) {
     const { was, u } = this, dt = t - was.t, live = was.t >= 0 && dt > 0.001 && dt < 0.1;
     // the shutter stays open for a hundredth of a second, whatever the frame rate
-    u.uShutter!.value = live ? Math.min(1, 0.007 / dt) : 0;
     vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const still = !this.movers.length && (u.uDrift!.value as THREE.Vector3).lengthSq() === 0 && vp.equals(was.vp);
+    u.uShutter!.value = live && !still ? Math.min(1, 0.007 / dt) : 0;
     (u.uWorld!.value as THREE.Matrix4).copy(vp).invert();
     (u.uWas!.value as THREE.Matrix4).copy(was.vp);
     was.vp.copy(vp);
