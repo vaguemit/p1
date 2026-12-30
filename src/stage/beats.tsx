@@ -37,11 +37,11 @@ export const BEATS: Beat[] = [
     body: (<><h1>{person.name}</h1><p className="lead">{person.title}</p></>),
   },
   {
-    act: "earth", t: [0.2, 0.25, 0.36, 0.41], side: "left",
+    act: "earth", t: [0.225, 0.255, 0.335, 0.365], side: "left",
     body: (<><p className="lead">{person.summary}</p></>),
   },
   {
-    act: "earth", t: [0.46, 0.51, 0.6, 0.65], side: "right",
+    act: "earth", t: [0.395, 0.425, 0.49, 0.525], side: "right",
     body: (
       <>
         <p className="when">{codeforces.title}</p>
@@ -56,8 +56,7 @@ export const BEATS: Beat[] = [
     body: (<><p className="when">{education.dates}</p><p className="lead">{education.degree}</p><p>{education.school}. {person.place}.</p></>),
   },
   { act: "water", t: [0.13, 0.165, 0.265, 0.295], side: "left", body: <ProjectPanel p={projects.aegis} /> },
-  { act: "water", t: [0.335, 0.37, 0.47, 0.5], side: "right", body: <ProjectPanel p={projects.ghost} /> },
-  { act: "water", t: [0.54, 0.575, 0.66, 0.69], side: "left", body: <ProjectPanel p={projects.sentinel} /> },
+  { act: "water", t: [0.335, 0.37, 0.47, 0.5], side: "right", body: <ProjectPanel p={projects.sentinel} /> },
   { act: "water", t: [0.73, 0.765, 0.845, 0.87], side: "right", body: <ProjectPanel p={projects.atlas} /> },
   {
     act: "ice", t: [0.405, 0.46, 0.66, 0.74], side: "left",
@@ -82,7 +81,7 @@ export const BEATS: Beat[] = [
     body: (
       <>
         <h2>About</h2>
-        <p className="lead">AI-focused Computer Science undergrad and solo SaaS founder building production voice pipelines, desktop apps, and interactive 3D web experiences.</p>
+        <p className="lead">AI-focused Computer Science undergrad building machine learning systems, offline computer vision, and interactive 3D web experiences.</p>
         <p>{education.degree}, {education.school}.</p>
         <p>{codeforces.title}, rating {codeforces.rating}, peak {codeforces.peak}. {codeforces.solved}.</p>
         <p className="contact">{person.links.map((l) => (<a key={l.label} href={l.href} target="_blank" rel="noreferrer">{l.label}</a>))}</p>
@@ -94,7 +93,6 @@ export const BEATS: Beat[] = [
     body: (
       <>
         <h2>Projects</h2>
-        <article className="job"><h3><a href="https://ghost-desk.app" target="_blank" rel="noreferrer">GhostDesk</a></h3><p>Screen-capture invisible AI overlay with about 300 ms voice transcription, OCR, 14 interview modes, and device-locked licensing.</p></article>
         <article className="job"><h3><a href="https://github.com/vaguemit/AlgoAtlas" target="_blank" rel="noreferrer">AlgoAtlas</a></h3><p>Competitive programming platform with 400+ users, a multi-language compiler, an adaptive Virtual Gym, and a Llama-70B assistant.</p></article>
         <article className="job"><h3><a href="https://github.com/vaguemit/BlackHole" target="_blank" rel="noreferrer">Sentinel and BlackHole</a></h3><p>Offline YOLOv8 and ChromaDB surveillance pipeline, and the relativistic black hole you just fell through.</p></article>
       </>
