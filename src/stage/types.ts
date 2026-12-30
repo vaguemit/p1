@@ -19,7 +19,7 @@ export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "The farm", vh: 145 },
   { id: "earth", label: "The chase", vh: 640 },
-  { id: "launch", label: "Liftoff", vh: 165 },
+  { id: "launch", label: "Liftoff", vh: 270 },
   { id: "orbit", label: "Docking", vh: 620 },
   { id: "saturn", label: "Saturn", vh: 340 },
   { id: "wormhole", label: "Wormhole", vh: 165 },
