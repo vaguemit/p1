@@ -18,7 +18,7 @@ Branch `cinematic-updates`. Work started from the tag `checkpoint-before-upgrade
 | Ice world | Skid breaking the ice, frost shedding from the hull, finer snow sparkle |
 | All | Outgoing picture held until the next scene is ready, loading in the direction of travel, live sound, recovery from a lost graphics context, text that fits a phone on its side |
 
-**Preserved.** No file was deleted. The black hole engine and renderer, the Tesseract and bedroom, their model and the music have no changes since the checkpoint. Profile text changed only to remove GhostDesk, as asked. Earlier astronaut, probe and Saturn files remain in the project. The lens blur, which the Tesseract also uses, now ignores broken pixels.
+**Preserved.** No file was deleted. The black hole engine and renderer, the Tesseract and bedroom, their model and the music have no changes since the checkpoint. Profile text changed only to remove one project, as asked. Earlier astronaut, probe and Saturn files remain in the project. The lens blur, which the Tesseract also uses, now ignores broken pixels.
 
 **Physics.** Suspension, swell, splashes, chips and docking contact are simulated as functions of scroll, so they run backwards too. They are not a general physics engine. **Baked:** smoke, cloth and fractured ice from Blender. **Approximated:** shadows, ambient occlusion, bounce light, water reflections, wormhole bending on the ship.
 
