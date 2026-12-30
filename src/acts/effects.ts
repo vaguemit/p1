@@ -1,6 +1,6 @@
 /** Effects shared by the scenes: weathered surfaces, hot metal, sparks, ropes and baked simulations. */
 import * as THREE from "three";
-import { NOISE, loadTexture, rng } from "./kit";
+import { NOISE, loadTexture, mapped, noiseTable, rng } from "./kit";
 
 const TONE = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 type Uniforms = Record<string, THREE.IUniform>;
@@ -20,12 +20,13 @@ export const BLACKBODY = /* glsl */ `
 export function weather(mat: THREE.MeshStandardMaterial, name: string, uniforms: Uniforms, body: string) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
+    if (noiseTable.on) s.uniforms.tNoise = noiseTable.u;
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vAt, vWorld;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvAt = transformed; vWorld = (modelMatrix * vec4(transformed, 1.)).xyz;");
     const names = Object.entries(uniforms).map(([k, u]) => `uniform ${u.value instanceof THREE.Texture ? "sampler2D" : u.value instanceof THREE.Vector3 ? "vec3" : "float"} ${k};`).join(" ");
     s.fragmentShader = s.fragmentShader
-      .replace("#include <common>", `#include <common>\n#define OCT 3\nvarying vec3 vAt, vWorld; ${names}\n${NOISE}${BLACKBODY}
+      .replace("#include <common>", `#include <common>\n#define OCT 3\nvarying vec3 vAt, vWorld; ${names}\n${noiseTable.on ? mapped(NOISE) : NOISE}${BLACKBODY}
         // the same pattern laid on from the side each face points to
         float grime(vec3 p, vec3 n){ vec3 k = abs(n); k = k * k * k; k /= k.x + k.y + k.z; return fbm(p.zy) * k.x + fbm(p.xz) * k.y + fbm(p.xy) * k.z; }
         // tilt a normal by the slope of a height given in metres
