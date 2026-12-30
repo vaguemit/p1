@@ -105,16 +105,18 @@ Now every chapter, including the black hole, fades to black, rebuilds and carrie
 
 Each of the eight references was placed beside the closest live shot. Changed after that comparison:
 
-- **Truck:** faded slate grey dirt over the old white, which shows at the lifted edges, with peeling, rust and road dust.
+- **Truck:** faded green-grey dirt over the old white, which shows at the lifted edges, with peeling, rust and road dust. Median RGB of paint away from the rust: reference doors 54,63,60; site 76,90,94 in shade and 114,120,110 in sun.
+- **Saturn close-up:** a rose tint, only in this view. Median RGB: rings 156,126,109 against 159,125,108 in the reference; sunlit clouds 203,177,157 against 215,183,159.
+- **Turn into the corn:** nine shots from 0.50 to 0.70 show the truck leaving the road on the right, with the empty road on the left.
 - **Behind the truck in the corn:** the camera now flies over the cut lane, which runs from beneath it up to the truck.
 - **Wormhole, first view:** the camera lies over the docked Ranger's back. Landers used to hide most of the Ranger.
 - **Wormhole, far side:** the Endurance stays a small, sharp ring. The speed blur ends earlier.
 
 At fixed scroll the Endurance turns in docking, Saturn, wormhole and black hole pictures taken 1.5 s apart. It is still only while the camera rides on it. Over Saturn it is a point about 3 pixels wide at 1280 × 720.
 
-**Differences that remain:** the Saturn close-up has rings across the top but only their shadow at the bottom, and is less pink. The truck model is a single cab; the reference shows four doors.
+**Differences that remain:** the Saturn close-up has rings across the top but only their shadow at the bottom. The supplied truck model is a single cab; the reference shows four doors.
 
-**Checks on this build:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, once Node ran out of memory, and twice a scene did not load within 60 s while the computer was short of memory, which is the likely cause but not a proven one. Sound, music and accessibility were not run again.
+**Checks on this build:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, once Node ran out of memory, and twice a scene did not load within 60 s while the computer was short of memory, which is the likely cause but not a proven one. Sound and music pass. Accessibility passes at the mid tier; at the forced high tier on Intel it stopped with a timeout, the known limit above. Music also stalled twice before passing twice; four instrumented runs did not reproduce it, so its cause is not known.
 
 ## Not verified or incomplete
 

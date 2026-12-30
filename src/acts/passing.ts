@@ -122,7 +122,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
     frame(_dt,t) {
       const next = p < CLOSE ? 0 : p < ALONE ? 1 : 2;
       if (next !== take) { take = next; grade.cut(); }
-      if (planet) { planet.root.visible = take < 2; planet.update(p*.4+t*.0006); }
+      if (planet) { planet.root.visible = take < 2; planet.update(p*.4+t*.0006,take === 1 ? 1 : 0); }
       dot.visible = take === 1;
       ship.visible = take === 2;
       glass.visible = take === 0;
