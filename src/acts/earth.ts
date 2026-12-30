@@ -662,8 +662,8 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const AXLES = 3.47, spring: [number,number][] = [[0,0],[0,0],[0,0]]; // heave, pitch, roll and their speeds
   const cruise = (x: number) => home ? 0 : lerp(12, 16, ramp(x, 0, 0.3));
   const rail = new Rail([
-    { p: 0, pos: [24, 20, 28], at: [-4.2, 0, -2.5], fov: 37 },
-    { p: .1149, pos: [19.5, 16, 24.5], at: [-3.2, 0, .4], fov: 37 },
+    { p: 0, pos: [38, 33, 43], at: [-3.5, 0, -4.5], fov: 37 },
+    { p: .1149, pos: [30, 26, 36], at: [-3, 0, -2.5], fov: 37 },
     // low on the road, the truck bearing down on us
     { p: .115, pos: [2.55, 1.2, 15.5], at: [-.2, 1.2, 0], fov: 31, roll: .012 },
     { p: AIR - .0001, pos: [2.3, .72, 7.4], at: [.1, 1.0, 0], fov: 41, roll: .02 },
@@ -792,7 +792,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     if (take === 0) {
       // level beside the truck, over the crop
       const s = p / AIR;
-      drone.position.set(lerp(-13, -9.5, s) + .5*Math.sin(t*.4), 6.4 + .3*Math.sin(t*.57), lerp(-2, 3.5, s) + .6*Math.sin(t*.33));
+      drone.position.set(lerp(lerp(-13.5, -9.5, s), -5.5, narrow) + .5*Math.sin(t*.4), 5.2 + .3*Math.sin(t*.57), lerp(lerp(14, 16.5, s), 5, narrow) + .6*Math.sin(t*.33)); // low on the left, level with the truck
       drone.rotation.set(-.02, .06*Math.sin(t*.5), .10*Math.sin(t*.48+1), "YXZ");
     }
     if (view === ABOVE) {
@@ -1128,11 +1128,17 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02, home ? 0.045 : 0.03);
       g.uHalation!.value = home ? 0.1 : 0.05;
       g.uFade!.value = 0;
-      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (view === FURROW ? .2 * (1 - ramp(p, .89, .97)) : 0);
+      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (view === FURROW ? .34 * (1 - ramp(p, .89, .97)) : take === 0 ? .2 : 0);
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
       g.uVignette!.value = lerp(0.18, 0.29, open);
       g.uSat!.value = home ? 1 : take === 1 ? .94 : view === FURROW ? .98 : .80; // the two high shots are duller, as from a drone
       g.uGrain!.value = 0.006;
+      if (!home) {
+        // flying low and fast behind the truck: the crop near the edges rushes past, the truck stays sharp
+        g.uStreak!.value = view === FURROW ? .042 * u.uWake.value * (1 - ramp(p, .88, .94)) : 0;
+        warm.copy(truck.position).setY(1.2).project(cam);
+        (g.uStreakAt!.value as THREE.Vector2).set(warm.x * .5 + .5, warm.y * .5 + .5);
+      }
       (g.uGain!.value as THREE.Color).setRGB(1.0, 0.99, home ? 0.955 : 1.0);
       g.uFocus!.value = Math.max(2, cam.position.distanceTo(truck.position) - 2.3);
       if (home) g.uFocus!.value = cam.position.distanceTo(house.position);
