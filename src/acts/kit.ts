@@ -305,7 +305,9 @@ const gradeFrag = /* glsl */ `
         float z = viewZ(uv), r = coc(z);
         float k = z < z0 - .4 ? r : min(r, r0);
         float in_ = smoothstep(rad - .12, rad + .12, k + .001);
-        s += sampleRT(tColor, uv).rgb * in_; w += in_;
+        // a broken value on one edge sample must not be spread over the whole blur
+        vec3 t = min(max(sampleRT(tColor, uv).rgb, 0.), 400.); if (t.r + t.g + t.b <= 0.) in_ = 0.;
+        s += t * in_; w += in_;
       }
       c = s / w;
     }
