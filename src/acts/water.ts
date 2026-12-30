@@ -1,6 +1,7 @@
 /** Act 2. A lander, its walking companion, and mountains that turn out to be a wave. */
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
+import { cue } from "@/stage/cues";
 import { SMOKE, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
 import { HITS, SWELL, drops, seaGrid } from "./surf";
@@ -647,6 +648,7 @@ ${NOISE}
     if (foot >= 0 && n !== foot && buddy.visible) {
       const at = src[n % 2 ? 4 : 3]!;
       shared.uHit.value[slot]!.set(at.x, at.y, t, n % 2 ? 0.55 : 1);
+      cue("splash", (n % 2 ? 0.45 : 0.9) * (take === 1 || take === 3 ? 1 : 0.45), clamp(at.x / 14, -0.7, 0.7));
       slot = (slot + 1) % HITS;
     }
     foot = n;

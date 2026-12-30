@@ -1,4 +1,5 @@
 /** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
+import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { assembly } from "./parts";
@@ -353,7 +354,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   grade.movers=[{body:rocket,r:90}];
   grade.reach=2.6;
   grade.sun=key.position.clone().sub(key.target.position).normalize();
-  let p=0;
+  let p=0, heard=0;
   return {
     async load(report){
       const smoke = loadSmoke(), crew = loadRanger(tier);
@@ -387,6 +388,10 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       cam.updateProjectionMatrix();
     },
     frame(dt,t){
+      if(passes(heard,p,.119)) cue("ignite",.7,-.2);
+      if(passes(heard,p,.143)) cue("ignite",1,.2);
+      if(passes(heard,p,.215)) cue("clunk",.9);
+      heard=p;
       const lift=760*Math.max(0,p-.215)**2, fire=ramp(p,.12,.226);
       const seen=CUTS.filter(c=>p>=c).length;
       if(seen!==view) grade.cut();

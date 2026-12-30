@@ -3,6 +3,7 @@
  * and the Ranger flies on to the Endurance. Everything is a function of scroll.
  * The stack points along +Z. The joint between the stage and the Ranger is the origin.
  */
+import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
 import { shake, weather } from "./effects";
 import { Rail, clamp, ramp, rng, window4 } from "./kit";
@@ -11,6 +12,7 @@ import { AXLE, ENGINES, STERN } from "./ranger";
 import type { Tier } from "@/stage/tier";
 
 /** Engine off, joint opens, the shot turns to look ahead, the docking begins. */
+let heard = 0;
 export const CUTOFF = .13, FREE = .235, AHEAD = .43, CUT = .6;
 
 const BESIDE = new Rail([
@@ -144,6 +146,8 @@ export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; end
     rig, ship, stage, far,
     /** Moves everything and the camera. Returns what the shadows should centre on. */
     update(p: number, t: number, cam: THREE.PerspectiveCamera, pixels: number) {
+      if (passes(heard, p, FREE)) cue("clunk", .7);
+      heard = p;
       rig.visible = p < CUT;
       if (!rig.visible) return null;
       uT.value = t;
