@@ -718,7 +718,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const turn = take === 1 && !home ? drive(p) - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
     if (combine && !home) {
-      if (take === 0) combine.position.set(lerp(-84, -36, 1 - ramp(W/H,.5,1.45)), lerp(1.5, .015, 1 - ramp(W/H,.5,1.45)), u.uCross.value - 3.2); // far off, at the end of its own track, where the ground has risen
+      if (take === 0) combine.position.set(lerp(-84, -36, 1 - ramp(W/H,.5,1.45)), lerp(1.5, .015, 1 - ramp(W/H,.5,1.45)), u.uCross.value - 3.2 + lerp(23.4, 0, 1 - ramp(W/H,.5,1.45))); // far off, at the end of its own track (see crossing), where the ground has risen
       else combine.position.set(-6.7, .015, S - 116);
       combine.rotation.y = take === 0 ? 1.4 : .22;
       combine.visible = take < 2 && combine.position.z < 12;
