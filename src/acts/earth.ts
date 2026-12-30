@@ -150,10 +150,10 @@ const OLD_PAINT = /* glsl */ `
   vec3 k = abs(face); vec2 lay = k.x > max(k.y, k.z) ? vAt.zy : k.y > k.z ? vAt.xz : vAt.xy; // laid out along the panel
   float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
   float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 11., lay.y * .9 + 4.));
-  // chalked white under years of blue-grey dirt that rain has pulled into streaks
+  // chalked white under years of slate-green dirt. Rain has pulled it into streaks, and white shows only where it washed or flaked
   vec3 paint = mix(vec3(.46,.46,.43), vec3(.66,.64,.57), smoothstep(.36, .62, broad));
-  float film = clamp(.60 + 1.9 * (.47 - broad) + side * 1.7 * (run - .46) + .6 * (fine - .5), .08, 1.);
-  paint = mix(paint, mix(vec3(.095,.118,.124), vec3(.150,.118,.080), smoothstep(.40, .62, flake)), film * .86) * (.86 + .3 * fine);
+  float film = clamp(.92 + 1.5 * (.47 - broad) + side * 1.25 * (run - .46) + .5 * (fine - .5), .22, 1.);
+  paint = mix(paint, mix(vec3(.070,.086,.080), vec3(.128,.108,.076), smoothstep(.42, .66, flake)), film * .94) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
   float peel = smoothstep(.560, .576, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
@@ -683,8 +683,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     // straight down on the path it leaves
     { p: PLOUGH, pos: [0, 21, 8.6], at: [0, 0, 1.6], fov: 40, roll: .05 },
     { p: .7949, pos: [0, 15.5, 7.4], at: [0, 0, .6], fov: 42, roll: -.03 },
-    { p: .795, pos: [-1.6, 5.4, 13], at: [.5, 1.75, 0], fov: 47 },
-    { p: .86, pos: [.8, 7.0, 14.6], at: [0, 1.75, -1.5], fov: 47, roll: .012 },
+    // high behind it, a little to the right of the lane
+    { p: .795, pos: [1.2, 5.5, 17.5], at: [1.2, -1.0, .4], fov: 47 },
+    { p: .875, pos: [1.6, 6.8, 21], at: [1.6, -1.0, .7], fov: 47, roll: .012 },
     { p: .925, pos: [1.6, 8.0, 15.2], at: [1.2, 3.6, -14], fov: 45 },
     { p: 1, pos: [3, 11, 15], at: [15, 24, -44], fov: 40 },
   ]);
@@ -1070,9 +1071,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }
       if (view === INSIDE || view === ABOVE) cam.position.x += truck.position.x;
       else if (!home && take === 2) {
-        // hangs back a little in the bends, so the furrow curves away beneath us
-        cam.position.x += lerp(truck.position.x, 4.4*Math.sin((13-u.uS.value)*.047) + 1.3*Math.sin((13-u.uS.value)*.021+1), .5);
-        cam.rotateY(.35*Math.atan2(cam.position.x - truck.position.x, 14)*(1-ramp(p,.88,.95)));
+        // flies over the lane it has already cut, so the furrow runs from beneath us up to the truck
+        const over = 1-ramp(p,.88,.95), lane = 4.4*Math.sin((15-u.uS.value)*.047) + 1.3*Math.sin((15-u.uS.value)*.021+1);
+        cam.position.x += lerp(truck.position.x, lane, .5+.5*over);
+        cam.rotateY((Math.atan2(cam.position.x - truck.position.x, cam.position.z)+.05)*over);
       } else if (!home && p > TURN) {
         const follow = ramp(p,TURN,.6);
         const turn = clamp(u.uTurnDistance.value/30);
@@ -1126,10 +1128,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02, home ? 0.045 : 0.03);
       g.uHalation!.value = home ? 0.1 : 0.05;
       g.uFade!.value = 0;
-      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0);
+      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (view === FURROW ? .2 * (1 - ramp(p, .89, .97)) : 0);
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
       g.uVignette!.value = lerp(0.18, 0.29, open);
-      g.uSat!.value = home ? 1 : take === 1 ? .94 : .80; // the two high shots are duller, as from a drone
+      g.uSat!.value = home ? 1 : take === 1 ? .94 : view === FURROW ? .98 : .80; // the two high shots are duller, as from a drone
       g.uGrain!.value = 0.006;
       (g.uGain!.value as THREE.Color).setRGB(1.0, 0.99, home ? 0.955 : 1.0);
       g.uFocus!.value = Math.max(2, cam.position.distanceTo(truck.position) - 2.3);

@@ -96,11 +96,13 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
       centre.value.set(to.x * D, to.y * D, -D).multiplyScalar(MOUTH);
       // It starts close by. Constant ratios of distance read as constant speed.
       if (p < HULL) {
-        // Between two of the landers on the hull: their panels frame the left of the picture, the docked
-        // Ranger points out from the gap, and the mouth waits ahead. The ship is still, so the sky turns.
+        // Out from the hub over the docked Ranger's back, the camera lying on its side: the hub at the left edge,
+        // the Ranger reaching across to the mouth. The ship is still, so the sky turns. A tall screen stays
+        // upright instead and looks down the nose, which leaves the Ranger below the mouth.
         const k = p / HULL, tall = clamp((1.3 - gate.x / gate.y) / .8);
-        eye.set(lerp(-14.2, -13.2, k), lerp(.5, -.3, k), lerp(-.6, .5, k));
-        mark.set(lerp(-5.4, -4.6, k) + 5.5 * tall, lerp(.7, .1, k), 22);
+        eye.set(lerp(lerp(-4, -3.2, k), -6, tall), lerp(lerp(14, 12.8, k), 12, tall), lerp(lerp(-.4, 1.4, k), 9 + k, tall));
+        mark.set(6 * tall, lerp(5, -3.5, tall), lerp(26, 28, tall));
+        up.set(1 - tall, .3 + .7 * tall, 0).normalize();
         seat.lookAt(eye, mark, up);
         seat.setPosition(eye).invert().decompose(body.position, body.quaternion, body.scale);
         model.rotation.z = 0;
@@ -108,11 +110,16 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
         return;
       }
       const near = .86 / Math.min(1, gate.x / gate.y * .75), e = Math.pow(clamp((p - HULL) / (ENTER - HULL)), 1.15), q = clamp((p - ENTER) / (1 - ENTER));
-      const s = p < ENTER ? Math.pow(near, 1 - e) * Math.pow(n, e) : n + 2.1 * (1 - Math.pow(1 - q, 1.6));
+      // Beyond the mouth a thing s radii away looks as small as one at s + n(s - n) would without the throat. Setting
+      // that apparent distance directly keeps the ship a small, readable ring instead of losing it in the bright core.
+      const seen = lerp(n, 7.4, 1 - Math.pow(1 - clamp(q / .5), 1.6)), s = p < ENTER ? Math.pow(near, 1 - e) * Math.pow(n, e) : (seen + n * n) / (1 + n);
       from.set(-.56 * gate.x, -.30 * gate.y);
       // It goes in beside the bright core, over the dark dust lanes, where its outline reads.
       aim.set(-.40, -.27).multiplyScalar(1 / Math.max(s, D * .72));
-      aim.x = Math.max(aim.x, -.42 * gate.x); // a narrow screen keeps it in view
+      // Once through, it passes below the core and climbs to the right, over the dark between the clouds.
+      aim.x = lerp(Math.max(aim.x, -.42 * gate.x), .46 * gate.x, ramp(q, .02, .42)); // a narrow screen keeps it in view
+      aim.y = lerp(aim.y, -.40 * gate.y, ramp(q, 0, .16)) + .72 * gate.y * ramp(q, .16, .46);
+      if (p > ENTER) aim.multiplyScalar(seen / s);
       aim.add(to);
       at.copy(from).lerp(aim, 1 - Math.pow(1 - e, 1.6));
       body.position.set(at.x * s, at.y * s, -s).multiplyScalar(MOUTH);

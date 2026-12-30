@@ -13,7 +13,7 @@ Branch `cinematic-updates`. Work started from the tag `checkpoint-before-upgrade
 | Liftoff | Engine close-up with sparks, view down the rocket, passage through the cloud deck |
 | Docking | Rocket stage releases the supplied Ranger, which docks with the supplied Endurance |
 | Saturn | Its own chapter: Saturn alone, then the Endurance as a small point |
-| Wormhole | Endurance crosses the mouth |
+| Wormhole | View over the docked Ranger to the mouth, then the Endurance crosses it and rides on as a small ring beside the far clouds |
 | Ocean world | Four-wave swell, camera wading beside the companion, footfall splashes, climb over the wave |
 | Ice world | Skid breaking the ice, frost shedding from the hull, finer snow sparkle |
 | All | Outgoing picture held until the next scene is ready, loading in the direction of travel, live sound, recovery from a lost graphics context, text that fits a phone on its side |
@@ -100,6 +100,21 @@ The first version of this report said every scene recovers. That was wrong: the 
 Now every chapter, including the black hole, fades to black, rebuilds and carries on. It tries after 0.25, 1.5 and 4 s, up to three times per visit, and then shows the still page. The black hole engine itself was not changed. With Chrome's graphics process really crashed, the ocean came back in 2.9 to 6.0 s and the black hole in 3.4 to 4.3 s. `qa/recover.cjs` covers both.
 
 **Known limit.** Jumping through four chapters within a second at the forced high setting on Intel, with about 1.7 GB of memory left, usually crashes the graphics. Chrome then blocks the page from 3D and visitors get the still page. The version before this change did the same. `qa/access.cjs`, which forces that setting, fails for this reason when memory is that low. With the medium setting, which the site picks on Intel, it passed twice in the same conditions.
+
+## Matched to the reference pictures, 31 December
+
+Each of the eight references was placed beside the closest live shot. Changed after that comparison:
+
+- **Truck:** faded slate grey dirt over the old white, which shows at the lifted edges, with peeling, rust and road dust.
+- **Behind the truck in the corn:** the camera now flies over the cut lane, which runs from beneath it up to the truck.
+- **Wormhole, first view:** the camera lies over the docked Ranger's back. Landers used to hide most of the Ranger.
+- **Wormhole, far side:** the Endurance stays a small, sharp ring. The speed blur ends earlier.
+
+At fixed scroll the Endurance turns in docking, Saturn, wormhole and black hole pictures taken 1.5 s apart. It is still only while the camera rides on it. Over Saturn it is a point about 3 pixels wide at 1280 × 720.
+
+**Differences that remain:** the Saturn close-up has rings across the top but only their shadow at the bottom, and is less pink. The truck model is a single cab; the reference shows four doors.
+
+**Checks on this build:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, three times this computer had run out of memory. Sound, music and accessibility were not run again.
 
 ## Not verified or incomplete
 

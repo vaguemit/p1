@@ -337,7 +337,7 @@ export const createWormhole: ActFactory = (canvas, tier) => {
   let ship: ReturnType<typeof passage> | undefined, atlas: THREE.WebGLRenderTarget | undefined, p = 0, take = -1;
   const mouth = backdrop({ gate: { value: gate }, progress, panorama, touch: { value: new THREE.Vector4(0,0,1,0) } }, 3, throat);
   scene.add(mouth);
-  const key = new THREE.DirectionalLight(0xfff4de,3.6), bounce = new THREE.DirectionalLight(0x86b4ff,1.12);
+  const key = new THREE.DirectionalLight(0xfff4de,3.6), bounce = new THREE.DirectionalLight(0x86b4ff,1.12), sun = new THREE.Vector3();
   return {
     async load(report) {
       grade.preparePost(cam);
@@ -355,7 +355,7 @@ export const createWormhole: ActFactory = (canvas, tier) => {
       scene.environmentIntensity = .7;
       scene.add(key,bounce,new THREE.AmbientLight(0x7f9ac8,.12));
       grade.movers = [{ body: ship.body, r: 34 }];
-      grade.sun = key.position.clone().normalize();
+      grade.sun = sun.copy(key.position).normalize();
       grade.reach = 2.2;
       grade.u.uBloom!.value = .4;
       grade.u.uAberration!.value = .012;
@@ -380,7 +380,11 @@ export const createWormhole: ActFactory = (canvas, tier) => {
       ship?.update(p,t,gate);
       grade.u.uFade!.value = 1-ramp(Math.abs(p-HULL),0,.02);
       key.intensity = p < HULL ? 1.7 : 3.6;
-      grade.u.uStreak!.value = .077*ramp(p,.68,.78)*(1-ramp(p,.78,.94));
+      bounce.intensity = p < HULL ? .3 : 1.12;
+      // over the Ranger's back the sun stands behind the other shoulder, or its upper side would lie in shade
+      key.position.set(p < HULL ? 64 : -70,p < HULL ? 30 : 55,60);
+      sun.copy(key.position).normalize();
+      grade.u.uStreak!.value = .077*ramp(p,.68,.76)*(1-ramp(p,.77,.87));
       grade.u.uExposure!.value = 1+.19*ramp(p,.7,.8)*(1-ramp(p,.8,.95));
       grade.render(scene,cam,t);
     },
