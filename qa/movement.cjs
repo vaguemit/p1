@@ -3,6 +3,7 @@ const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 (async () => {
   const discrete = process.argv.includes("--discrete");
+  const tier = process.argv.includes("--mid") ? "mid" : "high";
   const phone = process.argv.includes("--phone");
   const browser = await chromium.launch({channel:"chrome",args:discrete ? ["--force-high-performance-gpu"] : []});
   try {
@@ -14,10 +15,14 @@ const assert = require("node:assert/strict");
     page.on("pageerror",e=>errors.push(e.message));
     page.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
     const base = process.env.QA_URL || "http://127.0.0.1:3210/";
-    await page.goto(base+"?motion=1&debug=shaders&act=earth&p=.45"+(phone ? "" : "&fixed&tier=high"));
+    await page.goto(base+"?motion=1&debug=shaders&act=earth&p=.45"+(phone ? "" : "&fixed&tier="+tier));
     for (const [act,from,to] of [["earth",.45,.845],["orbit",.61,.98]]) {
       if (act==="orbit") await page.locator(".rail button").nth(3).evaluate(el=>el.click());
       await page.waitForFunction(a=>document.querySelector("output")?.textContent.startsWith(a+" ·"),act);
+      if(act==="earth") console.log(await page.evaluate(()=>{
+        const gl=document.querySelector(".host canvas").getContext("webgl2");
+        return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
+      }));
       const slider = page.locator(".debug-panel input");
       await slider.fill(String(from));
       await page.waitForTimeout(1800);

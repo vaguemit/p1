@@ -40,6 +40,7 @@ async function run() {
     if (focus) assert.ok(chapters.some(([id]) => id === focus));
     for (const [index, [act, ...assets]] of chapters.entries()) {
       if (focus && focus !== act) continue;
+      const start = index === 0 ? 0 : await page.evaluate(()=>performance.now());
       await buttons.nth(index).click();
       await page.waitForFunction(([act, index]) => {
         const text = document.querySelector(".debug-panel output")?.textContent || "";
@@ -50,6 +51,7 @@ async function run() {
         const gl = document.querySelector(".host canvas").getContext("webgl2");
         return gl.getParameter(gl.getExtension("WEBGL_debug_renderer_info").UNMASKED_RENDERER_WEBGL);
       }));
+      const readyMs = Math.round(await page.evaluate(()=>performance.now())-start);
       const timing = await page.evaluate(async () => {
         const next = () => new Promise(resolve => requestAnimationFrame(resolve));
         for (let i = 0; i < 90; i++) await next();
@@ -67,7 +69,7 @@ async function run() {
       });
       if (act === "blackhole") assert.ok(timing.submissions >= 118, "Black hole missed refresh callbacks");
       const stats = await page.locator(".debug-panel output").innerText();
-      console.log(index + 1, stats.split(" · ").slice(0,3).join(" "), timing, stats.split(" · ").slice(7).join(", "));
+      console.log(index + 1, stats.split(" · ").slice(0,3).join(" "), {readyMs,...timing}, stats.split(" · ").slice(7).join(", "));
       if (native && act !== "blackhole") assert(stats.includes("1920×1080") && stats.includes("full · scale 1.00"),stats);
       for (const id of assets) assert.ok(stats.includes("local/" + id), id);
       if (act === "water" || act === "ice") assert.ok(stats.includes("probe") && !stats.includes("local/ranger"));

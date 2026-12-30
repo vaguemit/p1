@@ -1,8 +1,8 @@
 # Native rendering and chase verification
 
-The new [chase](review/native/earth0.76.jpg) turns left through live instanced plants from 54% of Cornfield. The signed distance along a 30 m bend controls the pickup, its shadow, camera, crushed stems, wheel marks, chaff, exhaust and dust. The [EVA shot](review/native/orbit0.78.jpg) uses the orange suit from 01- ASTRONAUT. The nine source meshes had UVs but no texture binding, skeleton or animation. The offline importer attaches the loose JPEG, simplifies geometry and adds ten joints with blended weights. Runtime forward kinematics moves the limbs and helmet.
+The new [chase](review/native/earth0.76.jpg) turns left through live instanced plants from 54% of Cornfield. The signed distance along a 30 m bend controls the pickup, its shadow, camera, crushed stems, wheel marks, chaff, exhaust and dust. The [docking walk](review/native/walk.jpg) uses the orange suit from 01- ASTRONAUT. The nine source meshes had UVs but no texture binding, skeleton or animation. The offline importer attaches the loose JPEG, simplifies geometry and binds 81,878 vertices to a 17-joint skeleton with blended skin weights. The exported MagneticWalk clip drives the hips, knees, ankles, toes, torso, helmet and arms.
 
-The new GLB is 2,028,736 bytes. Regenerate with Node 24 and the optional packages in [the pipeline notes](CINEMATIC.md) using `node blender/astronaut.cjs "../3D Models/01- ASTRONAUT"`. The previous EVA model remains available. The latest build requests only the new one. The supplied source is unchanged outside the repo.
+The new GLB is 2,070,716 bytes. Regenerate with Node 24 and the optional packages in [the pipeline notes](CINEMATIC.md) using `node blender/astronaut.cjs "../3D Models/01- ASTRONAUT"`. The previous EVA model remains available. The latest build requests only the new one. The supplied source is unchanged outside the repo.
 
 ## Measurements
 
@@ -61,3 +61,50 @@ The opening images come from the actual high-tier renderer. Regenerate them with
 The production journey passed all ten model checks and all chapters. The nine standard chapter samples reported 60 callbacks/s at high quality and native 1080p. The independently scaled black hole reported 58.1 with 120 submissions. The beginning of this test overlapped a second browser benchmark. Reduced motion, keyboard navigation, links, interrupted transitions, rotation and simulated context loss passed separately.
 
 In the isolated high-tier RTX 3050 Ti movement retest at native 1080p, the chase averaged 59.69 callbacks/s, p95 16.80 ms, worst 49.94 ms. Docking averaged 60.02, p95 16.81 ms, worst 16.89 ms. On Intel UHD, the mid-tier fixed 1080p quick run averaged 33.34, 31.05, 33.97 and 37.51 for Farmhouse, Cornfield, Ice and Cornfield again. Full reveal took 3.60, 7.23, 7.51 and 5.08 s respectively. The opening image reduces the blank wait. These samples do not establish a consistent reduction in live scene startup time.
+
+
+## Intel UHD and walking suit
+
+The orange suit walks along the left collar's service deck during the second half of Endurance. The exporter solves each leg against a moving ankle target, with both boots planted during weight transfer. A 1.6-second, two-step clip is embedded in the GLB. The site samples four cycles by scroll position. Pausing holds the step, reversing retraces it and the visor can still turn. The deck moves with the port. The earlier orbit captures document the old floating pose.
+
+Run `node qa/walk.cjs` with the importer's optional dependencies. Both ankles stayed within 0.002 model units of the intended planted position at the sampled keys. All 17 joints have nonzero weights and animation channels. All tracks loop exactly across the 65 exported poses. This checks the ankle trajectories, not every deformed boot vertex.
+
+The main GPU changes are explicit level-zero sampling of non-mipmapped render targets and avoiding work with zero contribution. The production build retains the same MSAA sample count, HDR format, render dimensions, atmospheric samples and post-processing settings. `node qa/passes.cjs` groups GPU timer queries by framebuffer operations on supported browsers. Times include instrumentation and should be used for attribution only. During development, representative Intel UHD final-pass timings dropped from about 9 to 5.8 ms at the farmhouse and from 12.5 to 8.4 ms in Cornfield at 45%. Resolving MSAA still took roughly 5 ms.
+
+The fixed mid-tier 1920 × 1080 Intel UHD production sweep used `node qa/journey.cjs --native`. The nine standard chapter entries kept scale 1.00 and full effects. Black hole uses its own adaptive renderer. The readiness column includes the delay until the debug readout updates. The last two entries share a scene.
+
+| Chapter | Mean callbacks/s | p95 ms | Readout ready (s) |
+| --- | ---: | ---: | ---: |
+| Farmhouse | 37.7 | 33.5 | 5.45 |
+| Cornfield | 33.7 | 33.5 | 2.49 |
+| Launch | 54.1 | 33.0 | 2.36 |
+| Endurance | 60.0 | 16.8 | 1.96 |
+| Wormhole | 60.0 | 16.8 | 1.30 |
+| Water | 41.2 | 33.5 | 2.17 |
+| Ice | 45.6 | 33.5 | 2.28 |
+| Black hole | 50.7 | 33.5 | 4.39 |
+| Tesseract | 60.0 | 16.9 | 1.19 |
+| Room | 60.0 | 16.9 | 0.86 |
+
+With `node qa/movement.cjs --mid`, 360 forward and reverse intervals on Intel UHD averaged 34.35 fps in the chase (p95 33.51 ms, worst 50.12 ms) and 60.02 fps during docking (p95 16.86 ms, worst 17.04 ms). The 60 fps target across all scenes is unmet.
+
+## Live chapter transitions and visual comparison
+
+The revised renderer reuses HDR, depth, bloom and ambient-occlusion buffers within one WebGL context. It skips a redundant fullscreen render during warm-up, overlaps post shader preparation with downloads and limits lighting waits to the shaders submitted for the bake. Tests used local Next.js production builds on the same machine. Both servers served the new GLB from the shared public directory. The comparison covers the previous application bundle at 326f33e and the revised one.
+
+Use `node qa/transitions.cjs <first-url> <second-url>` with trailing slashes. Each run starts a fresh Chrome process, each build gets its own browser context, and the second build can benefit from GPU shader caches. The first run used `QA_COMPARE=1` to freeze time and compare screenshots. The second reversed the order and ran live. These figures measure chapter click to a fully uncovered WebGL scene, including fades. First visits are the mean of Cornfield, Launch, Endurance, Wormhole, Water and Ice. Returns are Water, Ice, Cornfield and Farmhouse.
+
+| Order | Build | Initial live Farmhouse | Mean first visit | Mean return |
+| --- | --- | ---: | ---: | ---: |
+| First | Previous | 4.13 s | 1.97 s | 0.71 s |
+| Second | Revised | 5.19 s | 0.78 s | 0.68 s |
+| First | Revised | 4.94 s | 1.66 s | 0.67 s |
+| Second | Previous | 7.09 s | 0.91 s | 0.81 s |
+
+Across both orders mean first visits went from 1.44 s to 1.22 s, and returns from 0.76 s to 0.67 s. This small sample is sensitive to caching, GPU load and the route. Fresh direct navigation in the separate quick benchmark still took 5.72 s for Cornfield and 6.19 s for Ice. The opening poster is excluded from all these measurements.
+
+At the seven fixed 1080p mid-tier views (Farmhouse 0%, Cornfield 45%, Launch 36%, Endurance 40%, Wormhole 54%, Water 39%, Ice 36.5%), no RGB channel differed by more than 8 of 255. The largest per-view mean absolute difference was below 0.00001. The changed astronaut sequence was checked separately at 65%, 74%, 78%, 84%, 91% and 99% of Endurance.
+
+All ten models passed validation with no errors or warnings. On RTX 3050 Ti, the nine standard high-tier chapter entries reported 60.0 fps and the independently scaled black hole averaged 57.2 fps with 120 submissions. Moving chase and docking retests averaged 59.85 and 60.02 fps respectively. The production build, keyboard, links, reduced motion, mobile rotation, interruption, context loss and entry tests passed.
+
+The low-tier 960 × 540 sweep also passed all ten chapters. Chrome phone emulation used a 487 × 1055 buffer and averaged 59.69 fps in the moving chase and 60.02 fps during docking. These are emulation results on the laptop GPU.
