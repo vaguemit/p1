@@ -51,3 +51,13 @@ On the revised scenes, the ten-chapter high-tier journey test measured 60.0 call
 The first two continuous RTX chase tests each hit a 250 ms stall as the Codeforces panel became visible. The final change prepares that layer while the scene loads. In the production retest the 360-interval forward and reverse chase averaged 59.85 callbacks/s with p95 16.80 ms and a worst interval of 33.25 ms. Docking averaged 60.02, p95 16.81 ms and worst 16.94 ms. Both kept the full high tier at 1920 × 1080. Before the caption change, phone emulation at 390 × 844 with DPR 2 used a 487 × 1055 drawing buffer at mid tier. Both moving shots averaged 60.0 with p95 below 16.9 ms there.
 
 The goal of an uninterrupted 60 fps on all hardware is still unmet. Initial load and the Intel graphics results remain the largest gaps.
+
+## Opening and lighting preparation
+
+Run `node qa/entry.cjs` against the production server. The first measurement is the first animation callback with a loaded, laid-out opening image. The second is the fully uncovered 3D scene. These are local Chrome timings, including page startup. They do not measure network delivery from a deployed host. In the final build the two events occurred at 0.22 s and 3.62 s at 1920 × 1080, then 0.14 s and 1.04 s at 390 × 844 with emulated touch and DPR 2. An earlier run took 7.99 s to uncover the desktop scene. Cache and shader startup vary substantially.
+
+The opening images come from the actual high-tier renderer. Regenerate them with `node qa/opening.cjs` if the starting camera or lighting changes. The title remains HTML. The test checks image selection, the handoff to WebGL and that the image stays hidden on chapter changes.
+
+The production journey passed all ten model checks and all chapters. The nine standard chapter samples reported 60 callbacks/s at high quality and native 1080p. The independently scaled black hole reported 58.1 with 120 submissions. The beginning of this test overlapped a second browser benchmark. Reduced motion, keyboard navigation, links, interrupted transitions, rotation and simulated context loss passed separately.
+
+In the isolated high-tier RTX 3050 Ti movement retest at native 1080p, the chase averaged 59.69 callbacks/s, p95 16.80 ms, worst 49.94 ms. Docking averaged 60.02, p95 16.81 ms, worst 16.89 ms. On Intel UHD, the mid-tier fixed 1080p quick run averaged 33.34, 31.05, 33.97 and 37.51 for Farmhouse, Cornfield, Ice and Cornfield again. Full reveal took 3.60, 7.23, 7.51 and 5.08 s respectively. The opening image reduces the blank wait. These samples do not establish a consistent reduction in live scene startup time.
