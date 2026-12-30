@@ -131,7 +131,7 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
   vec4 volume(vec2 uv, float z, float j){
     vec4 a = uInvVP * vec4(uv * 2. - 1., 1., 1.); vec3 d = normalize(a.xyz / a.w - uEye);
     float end = min(z / max(dot(d, uFwd), .2), 170.), mu = dot(d, uSun);
-    float phase = .055 + .0796 * (1. - .49) / pow(1.49 - 1.4 * mu, 1.5);
+    float phase = min(.055 + .0796 * (1. - .49) / pow(1.49 - 1.4 * mu, 1.5), .42);
     vec3 S = sunCol() * phase * 3.1, A = hazeCol(d) * .30, L = vec3(0.); float T = 1., last = 0.;
     const int N = ${tier.name === "high" ? 10 : 7};
     for (int i = 0; i < N; i++){
@@ -140,7 +140,7 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
       vec2 soil = vec2(P.x, P.z - uS);
       float n = vn(soil * .16 + vec2(uT * .13, P.y * .35));
       float h = max(P.y, 0.);
-      float rho = .0042 * exp(-h / 1.7) * (.25 + 1.5 * n) + .00062 * exp(-h / 11.);
+      float rho = .0021 * exp(-h / 1.7) * (.25 + 1.5 * n) + .00062 * exp(-h / 11.);
       // dust hanging in the lane behind the truck
       float past = P.z * uDir;
       if (past > 2.) rho += uWake * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., past) * exp(-past * .05) * (.3 + 1.4 * n);
@@ -156,7 +156,7 @@ type Lod = { geo: THREE.BufferGeometry; lo: number; hi: number; rows: number; st
 
 const PLANT_VERT = /* glsl */ `#define OCT 3
   ${NOISE}${FIELD_SKY}${FIELD_LIGHT}
-  attribute vec3 slot; uniform float uWake; uniform vec3 uCam;
+  attribute vec3 slot; uniform float uWake, uRear; uniform vec3 uCam, uAir;
   varying vec3 vN, vW; varying vec2 vLeaf; varying vec4 vR; varying vec3 vP;
   #ifndef DETAIL
     varying vec2 vLit;
@@ -165,7 +165,7 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     attribute vec3 color; varying vec3 vC;
   #endif
   void main(){
-    float n = floor((uCam.z + BACK - uS) / (${GAP} * STRIDE)) * STRIDE - slot.y * STRIDE, id = mod(n, 4093.);
+    float n = floor((uCam.z + mix(BACK, HI + 3., uRear) - uS) / (${GAP} * STRIDE)) * STRIDE - slot.y * STRIDE, id = mod(n, 4093.);
     // every level of detail derives the same plant from the same seed, so nothing moves when it swaps
     vec4 r = vec4(h21(vec2(id, slot.z)), h21(vec2(id + 17.3, slot.z + 91.)), h21(vec2(slot.z + 5., id * 1.37)), h21(vec2(id * .73 + 3., slot.z * 2.1)));
     float x = slot.x + (r.x - .5) * .15, z = n * ${GAP} + (r.y - .5) * ${GAP} * .7 + uS;
@@ -201,6 +201,10 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     float off = uLane > .5 ? x : x - pathX(z);
     float wake = uWake * exp(-pow(abs(z * uDir - 5.) * .13, 2.)) * exp(-max(abs(off) - max(uLane, 1.4), 0.) * .55);
     q.z += uDir * wake * h * h * .5; q.x += sign(off) * wake * h * h * .36 + wake * sin(uT * 17. + r.w * 30.) * h * .06;
+    // air pushed down by the drone when it comes low over the crop
+    vec2 below = vec2(x, z) - uAir.xz;
+    float push = smoothstep(9., 4.5, uAir.y) * exp(-dot(below, below) * .045) * h * h;
+    q.xz += push * (normalize(below + .001) * .30 + .07 * sin(uT * 15. + r.w * 30.)); q.y -= push * .10;
     if ((uLane < .5 || uTurnDistance > 0. && x > 0.) && z > -3.4) {
       float lateral = x-pathX(z);
       float hit = (1.-smoothstep(1.06,1.64,abs(lateral)))*smoothstep(-3.4,-1.5,z);
@@ -283,7 +287,7 @@ const PLANT_FRAG = /* glsl */ `#define OCT 3
   }`;
 
 /** Curved, tapering blades for the verge: three segments each, seven to a clump. */
-function grassGeometry() {
+export function grassGeometry() {
   const r = rng(446), P: number[] = [], Nn: number[] = [], K: number[] = [], I: number[] = [];
   for (let j = 0; j < 7; j++) {
     const a = r() * 6.283, x0 = 0.1 * (r() - 0.5), z0 = 0.1 * (r() - 0.5), h = 0.22 + 0.34 * r(), lean = 0.08 + 0.22 * r(), w = 0.0045 + 0.0045 * r(), t = r();
@@ -338,7 +342,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     { geo: far ?? standIn(false), lo: R.mid, hi: R.far, rows: R.rows[2]!, stride: R.strides[2]! },
   ];
   let plants = 0;
-  const culls: ((cam: THREE.Camera, S: number, closed: boolean) => void)[] = [], VP = new THREE.Matrix4();
+  const culls: ((cam: THREE.Camera, S: number, closed: boolean, rear: boolean) => void)[] = [], VP = new THREE.Matrix4();
   lods.forEach((l, k) => {
     const back = Math.min(l.hi, 9), count = Math.ceil((l.hi + back + 3) / (GAP * l.stride));
     const live = new THREE.InstancedBufferAttribute(new Float32Array(l.rows * 2 * count * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -356,18 +360,19 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     // HI. Keep a margin beyond the maximum 0.112 m root displacement.
     const margin = l.lo*.11 + .2;
     const lo = Math.max(l.lo-margin,0)**2, hi = (l.hi+margin)**2, step = GAP*l.stride;
-    culls.push((cam, S, closed) => {
+    culls.push((cam, S, closed, rear) => {
       const e = VP.elements, to = live.array as Float32Array, { x: cx, y: cy, z: cz } = cam.position;
-      const z0 = Math.floor((cz + back - S) / step) * step + S, dy = (1.2 - cy) ** 2;
+      const z0 = Math.floor((cz + (rear ? l.hi + 3 : back) - S) / step) * step + S, dy = (1.2 - cy) ** 2;
       // Below the tassels the first rows hide everything behind them.
       const rows = Math.min(l.rows, Math.ceil(10 + Math.abs(cx)/ROW + 90 * Math.max(0, Math.min(1, (cy - 2) / 1.2))));
       let m = 0;
-      for (let i = 0; i < rows; i++)
-        for (let s = -1; s < 2; s += 2) {
-          const x = s * (closed ? (i + 0.5) * ROW : EDGE + 0.14 + i * ROW), dx = (x - cx) ** 2 + dy;
-          if (dx > hi) continue;
-          for (let n = 0; n < count; n++) {
-            const z = z0 - n * step, d = dx + (z - cz) ** 2;
+      // nearest plants first, so the depth test can drop what stands behind them
+      for (let j = 0; j < count; j++) {
+        const n = rear ? count - 1 - j : j, z = z0 - n * step, dz = (z - cz) ** 2 + dy;
+        if (dz > hi) continue;
+        for (let i = 0; i < rows; i++)
+          for (let s = -1; s < 2; s += 2) {
+            const x = s * (closed ? (i + 0.5) * ROW : EDGE + 0.14 + i * ROW), d = (x - cx) ** 2 + dz;
             if (d < lo || d > hi) continue;
             const w = e[3]! * x + e[7]! * 1.2 + e[11]! * z + e[15]!;
             if (w < -1.6 || Math.abs(e[0]! * x + e[4]! * 1.2 + e[8]! * z + e[12]!) > w * 1.08 + 3.3) continue;
@@ -375,7 +380,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
             to[m++] = n;
             to[m++] = i * 2 + (s > 0 ? 1 : 0);
           }
-        }
+      }
       g.instanceCount = m / 3;
       live.clearUpdateRanges();
       live.addUpdateRange(0, m);
@@ -472,9 +477,9 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   pollen.renderOrder = 6;
   scene.add(pollen);
   /** closed: the crop covers the road as well */
-  const cull = (cam: THREE.Camera, S: number, closed: boolean) => {
+  const cull = (cam: THREE.Camera, S: number, closed: boolean, rear: boolean) => {
     VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    for (const f of culls) f(cam, S, closed);
+    for (const f of culls) f(cam, S, closed, rear);
   };
   return { plants, supplied, cull };
 }
