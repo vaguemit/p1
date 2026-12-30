@@ -21,7 +21,7 @@ if (!urls.length) urls.push("http://127.0.0.1:3210/");
       console.log(url,"home",Math.round(await page.evaluate(()=>performance.now())));
       if(compare) await page.addStyleTag({content:".debug-panel{opacity:0}"});
       const captured = new Set();
-      for(const index of [1,2,3,4,5,6,5,6,1,0]){
+      for(const index of [1,2,3,4,5,6,7,6,7,1,0]){
         const timing=await page.evaluate(async i=>{
           const start=performance.now();
           const curtain=document.querySelector(".curtain");
@@ -43,7 +43,7 @@ if (!urls.length) urls.push("http://127.0.0.1:3210/");
         await page.waitForTimeout(450);
         if(compare && !captured.has(index)){
           captured.add(index);
-          const pos=[0,.45,.36,.4,.54,.39,.365][index];
+          const pos=[0,.45,.36,.4,.6,.54,.39,.365][index];
           await page.locator(".debug-panel input").fill(String(pos));
           await page.waitForFunction(x=>Math.abs(Number(document.querySelector("output").textContent.match(/ · p ([0-9.]+)/)?.[1])-x)<.002,pos);
           await page.waitForTimeout(350);
