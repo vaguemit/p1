@@ -28,7 +28,7 @@ fs.mkdirSync(dir, {recursive:true});
  });
  const url = process.env.QA_URL || "http://127.0.0.1:3210/";
  await page.goto(url+"?motion=1&fixed&debug=shaders&freeze&tier="+tier);
- for(const [i,act,p] of [[0,"home",0],[0,"home",.82],[1,"earth",.45],[1,"earth",.615],[1,"earth",.68],[1,"earth",.76],[1,"earth",.84],[2,"launch",.36],[3,"orbit",.4],[3,"orbit",.55],[3,"orbit",.64],[3,"orbit",.78],[3,"orbit",.91],[3,"orbit",.99],[4,"wormhole",.54],[5,"water",.39],[6,"ice",.365],[8,"tesseract",.1],[0,"home",.01]]){
+ for(const [i,act,p] of [[0,"home",0],[0,"home",.82],[1,"earth",.1],[1,"earth",.45],[1,"earth",.615],[1,"earth",.68],[1,"earth",.76],[1,"earth",.84],[2,"launch",.36],[3,"orbit",.06],[3,"orbit",.25],[3,"orbit",.5],[3,"orbit",.64],[3,"orbit",.78],[3,"orbit",.91],[3,"orbit",.99],[4,"saturn",.2],[4,"saturn",.6],[4,"saturn",.9],[5,"wormhole",.12],[5,"wormhole",.54],[6,"water",.39],[7,"ice",.365],[9,"tesseract",.1],[0,"home",.01]]){
   if(p!==0)await page.evaluate(([i,p])=>{
     const btn=document.querySelectorAll(".rail button")[i];
     Object.assign(window.test,{start:performance.now(),first:null,full:null,closed:false});
