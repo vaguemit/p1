@@ -305,6 +305,9 @@ const gradeFrag = /* glsl */ `
       for (int i = 1; i < 9; i++) s += sampleRT(tColor, vUv - d * (float(i) + j - .5) / 8.).rgb;
       c = s / 9.;
     }
+    #ifdef COMBINED_GLOW
+    c += sampleRT(tBloom, at).rgb;
+    #else
     c += sampleRT(tBloom, at).rgb * uBloom;
     // Light that goes through the film, bounces off its back and returns through the red layer.
     c += sampleRT(tGlow, at).rgb * vec3(1., .26, .07) * uHalation;
@@ -319,6 +322,7 @@ const gradeFrag = /* glsl */ `
       for (int i = 0; i < 12; i++) { s += min(sampleRT(tGlow, at + d * (float(i) + j)).rgb, 3.) * k; k *= .9; }
       c += s / 12. * uRays;
     }
+    #endif
     c = aces(c * uExposure / .6);
     c = c * uGain + uLift * (1. - c);
     float l = dot(c, vec3(.2126, .7152, .0722));
@@ -460,9 +464,45 @@ export class Grade {
       })) };
       this.u.tNear!.value = rt.texture;
     }
+    // The glow and halo inputs are 1/8 and 1/16 of the viewport. Integrate
+    // them in the existing 1/4 bloom composite, before the final lens warp.
+    // Double the radial samples to avoid introducing coarse jitter.
+    const combined = tier.name === "mid";
+    if (combined) {
+      const { compositeMaterial: composite } = this.bloom as unknown as { compositeMaterial: THREE.ShaderMaterial };
+      for (const key of ["uBloom","uHalation","uRays","uRaysAt","uFlare","uRes"])
+        composite.uniforms[key] = this.u[key]!;
+      if (!previous) {
+        composite.fragmentShader = `
+          uniform float uBloom, uHalation, uRays, uFlare;
+          uniform vec2 uRaysAt, uRes;
+        ` + composite.fragmentShader.replace("float bloomAlpha =", `
+          vec3 c = bloom*uBloom + texture2D(blurTexture2,vUv).rgb*vec3(1.,.26,.07)*uHalation;
+          vec2 off = vUv-.5;
+    if (uFlare > 0.) {
+      vec3 g = vec3(0.);
+      for (int i = 0; i < 4; i++) { float k = -(.35 + .42 * float(i)); vec2 p = .5 + off * k, e = p - .5; vec3 h = texture2D(blurTexture3, p).rgb; g += min(h, 2.) * smoothstep(.5, .1, length(e)) * (i == 0 ? vec3(.5, .8, 1.) : i == 1 ? vec3(1., .72, .4) : i == 2 ? vec3(.45, 1., .8) : vec3(.9, .5, 1.)); }
+      vec2 ring = normalize(off + 1e-5) * .42; g += min(texture2D(blurTexture3, .5 - off + ring * .9).rgb, 2.) * vec3(1., .8, .6) * smoothstep(.12, 0., abs(length(off * vec2(uRes.x / uRes.y, 1.)) - .46)) * .6;
+      c += g * uFlare;
+    }
+          if (uRays > .001) {
+            vec2 d = (uRaysAt-vUv)*(.85/24.);
+            vec3 s = vec3(0.);
+            float k = 1.;
+            for (int i=0; i<24; i++) {
+              s += min(texture2D(blurTexture2,vUv+d*(float(i)+.5)).rgb,3.)*k;
+              if ((i & 1)==1) k *= .9;
+            }
+            c += s*(uRays/24.);
+          }
+          bloom = c;
+          float bloomAlpha =
+        `);
+      }
+    }
     const mat = new THREE.ShaderMaterial({
       uniforms: fog ? Object.assign(this.u, fog.uniforms) : this.u,
-      defines: { SMEAR: tier.name === "high" ? 9 : 6, ...(tier.dof ? { DOF: "" } : {}), ...(fog ? { FOG: "" } : {}) },
+      defines: { ...(combined ? { COMBINED_GLOW: "" } : {}), SMEAR: tier.name === "high" ? 9 : 6, ...(tier.dof ? { DOF: "" } : {}), ...(fog ? { FOG: "" } : {}) },
       vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
       fragmentShader: gradeFrag.replace("FOGCODE", () => fog?.glsl ?? ""),
       depthTest: false,
