@@ -1,5 +1,7 @@
 # Portfolio handoff
 
+> **Superseded, 30 December 2026.** Everything below was carried out or replaced. The current state, measurements and open items are in [qa/REPORT.md](qa/REPORT.md).
+
 > 30 December: the astronaut walk and the extracted-map Saturn were replaced. For the current docking shot and Saturn model, see [the cinematic notes](qa/CINEMATIC.md#docking-and-saturn-30-december).
 
 Start in C:\Users\Mit\Downloads\Mit-Portfolio. Read goal.md and PORTFOLIO-AUDIT.md for context. The latest user direction takes priority. The room is complete inside the Tesseract. Leave both the room and its assets alone. No tractor or other downloads are needed to start. The user wants one coordinated implementation pass in the new session, with performance measured before adding scenes.
