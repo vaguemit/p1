@@ -9,12 +9,12 @@ const tier = process.argv.includes("--high") ? "high" : "mid";
 const discrete = process.argv.includes("--discrete");
 const chapters = [
   ["home", "house", "truck", "corn", "combine"], ["earth", "truck", "corn"],
-  ["launch"], ["orbit", "ring", "idss", "astronaut"], ["wormhole"], ["water", "tars"],
-  ["ice", "ice"], ["blackhole"], ["tesseract"], ["tesseract"],
+  ["launch", "ranger"], ["orbit", "ranger", "ring", "idss"], ["saturn", "saturn", "ring", "ranger"], ["wormhole", "ring", "ranger"], ["water", "tars", "ranger"],
+  ["ice", "ice", "ranger"], ["blackhole"], ["tesseract"], ["tesseract"],
 ];
 
 async function run() {
-  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger", "combine", "idss", "astronaut"]) {
+  for (const id of ["house", "truck", "corn", "ring", "ice", "tars", "ranger", "combine", "idss", "saturn"]) {
     const bytes = fs.readFileSync("public/models/local/" + id + ".glb");
     const { issues } = await validator.validateBytes(new Uint8Array(bytes));
     console.log(id, bytes.length, "bytes", issues.numErrors, "errors", issues.numWarnings, "warnings");
@@ -45,7 +45,7 @@ async function run() {
       await page.waitForFunction(([act, index]) => {
         const text = document.querySelector(".debug-panel output")?.textContent || "";
         return document.querySelectorAll(".rail button")[index]?.getAttribute("aria-current") === "step"
-          && text.startsWith(act + " ·") && (index !== 9 || /p 0\.4/.test(text));
+          && text.startsWith(act + " ·") && (index !== 10 || /p 0\.4/.test(text));
       }, [act, index], { timeout: 60000 });
       if (index === 0) console.log(await page.evaluate(() => {
         const gl = document.querySelector(".host canvas").getContext("webgl2");
@@ -72,7 +72,8 @@ async function run() {
       console.log(index + 1, stats.split(" · ").slice(0,3).join(" "), {readyMs,...timing}, stats.split(" · ").slice(7).join(", "));
       if (native && act !== "blackhole") assert(stats.includes("1920×1080") && stats.includes("full · scale 1.00"),stats);
       for (const id of assets) assert.ok(stats.includes("local/" + id), id);
-      if (act === "water" || act === "ice") assert.ok(stats.includes("probe") && !stats.includes("local/ranger"));
+      assert.ok(!stats.includes("probe"), "The old lander is back");
+      assert.ok(!/ghost\s*desk/i.test(await page.content()), "GhostDesk is back");
       if (act !== "blackhole") assert.equal(await page.locator(".host canvas").count(), 1);
     }
     await page.getByRole("button", { name: "Contact", exact: true }).click();
