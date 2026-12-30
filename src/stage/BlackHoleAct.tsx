@@ -27,13 +27,16 @@ const settled = () => new Promise<void>((done) => {
   requestAnimationFrame(look);
 });
 
-export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
+export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
   progress: React.MutableRefObject<number>;
   tier: Tier;
   onReady: () => void;
   onVoid: () => void;
+  /** The driver took a graphics context away: the chapter has to be mounted again. */
+  onLost: () => void;
 }) {
   const { isMobile, getMobileFeatures } = useMobileOptimization();
+  const frame = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const shade = useRef<HTMLDivElement>(null);
   const falling = useRef(false);
@@ -60,11 +63,28 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
 
   useEffect(() => {
     let raf = 0, last = performance.now(), px = 0, py = 0, tx = 0, ty = 0;
-    let alive = true;
+    let alive = true, lost = false;
+    // Both canvases report here. A crash takes them together, and counts once.
+    const lose = () => {
+      if (!alive || lost) return;
+      lost = true;
+      onLost();
+    };
+    const box = frame.current;
+    box?.addEventListener("webglcontextlost", lose, true);
+    // An engine that never got a working context says it is ready all the same.
+    engine.started.then(() => {
+      if (alive && box?.querySelector("canvas")?.getContext("webgl2")?.isContextLost() !== false) lose();
+    });
     const t0 = last;
     const cv = takeCanvas("station");
     overlay.current?.appendChild(cv);
-    const station = cv.isConnected ? createStation(cv, tier) : null;
+    let station: ReturnType<typeof createStation> | null = null;
+    try {
+      if (cv.isConnected) station = createStation(cv, tier);
+    } catch {
+      setTimeout(() => lose()); // the browser would not give it a context
+    }
     if (!station) keepCanvas(cv);
     const size = () => station?.resize(innerWidth, innerHeight);
     const move = (e: PointerEvent) => {
@@ -83,7 +103,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
     }).catch(noop);
     // One at a time: the engine draws once the station is prepared, then finds its pace unseen.
     Promise.race([loaded, wait(3500)]).then(engine.go);
-    Promise.all([wait(500), Promise.race([engine.started, wait(7000)]).then(settled)]).then(() => alive && onReady());
+    Promise.all([wait(500), Promise.race([engine.started, wait(7000)]).then(settled)]).then(() => alive && !lost && onReady());
     addEventListener("resize", size);
     addEventListener("pointermove", move, { passive: true });
     let plunge = 0;
@@ -115,6 +135,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      box?.removeEventListener("webglcontextlost", lose, true);
       removeEventListener("resize", size);
       removeEventListener("pointermove", move);
       // a load still under way is using the canvas: let it finish before the canvas is passed on
@@ -126,7 +147,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid }: {
   }, []);
 
   return (
-    <div className="bh">
+    <div ref={frame} className="bh">
       <WebGLCanvas
         params={params}
         mouse={mouse}
