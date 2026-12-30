@@ -400,11 +400,25 @@ ${NOISE}
 
   const uDry = { value: 1 };
   async function load(onProgress: (f: number) => void) {
-    const [a, robot, smoke] = await Promise.all([
+    const assets = Promise.all([
       loadModel("probe"),
       loadLocal("tars", "companion"),
       loadSmoke(),
-    ]);
+    ] as const);
+    // sky lighting for metal and glass
+    const envScene = new THREE.Scene();
+    const envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({
+      uniforms: shared, side: THREE.BackSide, toneMapped: false,
+      vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+      fragmentShader: `#define OCT 4\n${NOISE}${SKY} varying vec3 vD; void main(){ vec3 d = normalize(vD);
+        vec3 c = d.y > 0. ? skyCol(d) : mix(horizonTint(d) * .6, vec3(.05,.07,.075), min(1., -d.y * 3.)); gl_FragColor = vec4(c * 1.25, 1.); }`,
+    }));
+    envScene.add(envDome);
+    grade.preparePost(cam);
+    grade.compileHDR(skyScene, ortho);
+    const [[a, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene)]);
+    envDome.geometry.dispose();
+    retire(renderer, envDome.material as THREE.Material);
     shared.tSmoke.value = smoke;
     if (!robot) throw new Error("Missing landing cast");
     const b = robot.model;
@@ -480,21 +494,8 @@ ${NOISE}
       part[tag]?.add(c);
       plumes.push(c);
     }
-    // sky lighting for metal and glass
-    const envScene = new THREE.Scene();
-    const envDome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), new THREE.ShaderMaterial({
-      uniforms: shared, side: THREE.BackSide, toneMapped: false,
-      vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-      fragmentShader: `#define OCT 4\n${NOISE}${SKY} varying vec3 vD; void main(){ vec3 d = normalize(vD);
-        vec3 c = d.y > 0. ? skyCol(d) : mix(horizonTint(d) * .6, vec3(.05,.07,.075), min(1., -d.y * 3.)); gl_FragColor = vec4(c * 1.25, 1.); }`,
-    }));
-    envScene.add(envDome);
-    await lightFrom(renderer, scene, envScene);
-    envDome.geometry.dispose();
-    retire(renderer, envDome.material as THREE.Material);
     pose(0, 0);
     planes(open);
-    grade.compileHDR(skyScene, ortho);
     await grade.warm(scene, cam);
     // The reflection uses the same shaders, drawn into a buffer of its own.
     renderer.clippingPlanes = clip;
