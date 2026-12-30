@@ -61,8 +61,9 @@ const url = process.env.QA_URL || "http://127.0.0.1:3210/";
       if (which !== "fourth") { await hole(which, when); continue; }
       for (let n = 0; n < 3; n++) await hole("engine", "again" + n);
       await page.evaluate(() => document.querySelector(".bh canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
-      await page.locator(".still").waitFor({ timeout: 10000 });
-      console.log("fourth loss in one visit gives the still page");
+      await page.waitForEvent("load", { timeout: 15000 });
+      await at("blackhole");
+      console.log("fourth loss in a row reloads the page, back at the black hole");
     }
     // A real crash of the graphics process: afterwards the browser may refuse new contexts for a moment.
     const cdp = await browser.newBrowserCDPSession();

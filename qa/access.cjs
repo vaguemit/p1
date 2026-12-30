@@ -24,7 +24,7 @@ const url = process.argv[2] || "http://127.0.0.1:3210/";
     };
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.goto(url);
-    await page.locator(".still").waitFor();
+    await page.getByRole("button",{name:"Start the journey"}).waitFor();
     await checkLinks();
     assert.equal(await page.locator("canvas").count(),0);
     await page.goto(url+"?motion=1&freeze&debug=shaders&tier=high");
@@ -49,12 +49,12 @@ const url = process.argv[2] || "http://127.0.0.1:3210/";
     await framed();
     assert.equal(await menu.inputValue(),"6");
     await page.screenshot({path:"qa/review/landscape-water.jpg"});
-    // three lost contexts are rebuilt, the fourth gives way to the still page
+    // three lost contexts are rebuilt, the fourth reloads the page at the same place
     for (let i = 0; i < 4; i++) {
       await page.evaluate(()=>{const c=document.querySelector(".host canvas");c.dataset.gone="1";c.getContext("webgl2").getExtension("WEBGL_lose_context").loseContext()});
       if (i < 3) await page.waitForFunction(()=>{const c=document.querySelector(".host canvas");return c&&!c.dataset.gone&&c.getContext("webgl2")&&document.querySelector(".curtain").style.opacity==="0"},null,{timeout:60000});
     }
-    await page.locator(".still").waitFor();
+    await page.waitForFunction(()=>{const c=document.querySelector(".host canvas");return c&&!c.dataset.gone&&document.querySelector("output")?.textContent.match(/^water .*p 0[.]39/)},null,{timeout:60000});
     await checkLinks();
     await page.goto(url+"resume");
     assert.equal(await page.locator("article h3 a").count(),4);

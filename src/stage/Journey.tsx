@@ -10,6 +10,7 @@ import { BEATS, Contact } from "./beats";
 import { ACTS, ROOM_POINTS, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
+import { forgetAttempts, lastAttempt, saveAttempt } from "./attempt";
 import type { Score } from "./sound";
 
 const BlackHoleAct = dynamic(() => import("./BlackHoleAct").then((m) => m.BlackHoleAct), { ssr: false });
@@ -52,13 +53,16 @@ const sm = (x: number, a: number, b: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/** Pauses before the page reloads itself when the 3D will not run. After these it waits on the opening picture and tries now and then. */
+const RELOADS = [300, 2500, 6000], RETRY_SECONDS = 30, STALLED_SECONDS = 60, CALM_SECONDS = 20;
+
 const offsets = ACTS.map((_, i) => ACTS.slice(0, i).reduce((sum, act) => sum + act.vh, 0));
 
 export function Journey() {
   /** Times the driver took the graphics context away, and the rebuild that followed. */
   const losses = useRef(0);
   const [rebuild, setRebuild] = useState(0);
-  const [mode, setMode] = useState<"boot" | "live" | "still">("boot");
+  const [mode, setMode] = useState<"boot" | "live" | "ask" | "wait">("boot");
   const [act, setAct] = useState<ActId | null>(null);
   const panel = useRef<HTMLDialogElement>(null);
   const selector = useRef<HTMLSelectElement>(null);
@@ -99,21 +103,71 @@ export function Journey() {
     scrollTo({ top: s.from + s.len * at, behavior: (smooth ? "smooth" : "instant") as ScrollBehavior });
   }, [span]);
 
-  useEffect(() => {
-    const still = location.search.includes("still=1") || matchMedia("(prefers-reduced-motion: reduce)").matches && !location.search.includes("motion=1");
-    if (still || !webglWorks()) return setMode("still");
-    tier.current = detectTier();
+  // The 3D will not run: reload the page at the same place. If that keeps failing, wait on the opening picture and go on trying.
+  const failing = useRef(false);
+  const fail = useCallback(() => {
+    if (failing.current) return;
+    failing.current = true;
+    ready.current = false;
+    const last = lastAttempt(), pause = RELOADS[last.n];
+    const kept = saveAttempt(actRef.current ? { n: last.n + 1, act: actRef.current, p: progress.current } : { ...last, n: last.n + 1 });
+    if (kept && pause !== undefined) return void setTimeout(() => location.reload(), pause);
+    setAct(null);
+    setMode("wait");
+  }, []);
+
+  const start = useCallback(() => {
+    if (!webglWorks()) return fail();
+    const last = lastAttempt();
+    tier.current = detectTier(last.n - 1);
     history.scrollRestoration = "manual";
     setMode("live");
     const q = new URLSearchParams(location.search);
     setDebug(q.has("debug"));
-    const id = q.get("act") as ActId | null;
+    if (last.act) saveAttempt({ n: last.n }); // the place counts once: a later link wins
+    const id = last.act ?? q.get("act") as ActId | null;
     if (id && ACTS.some((a) => a.id === id)) {
-      const p = Number(q.get("p") ?? 0.002);
+      const p = Number(last.act ? last.p : q.get("p") ?? 0.002);
       const jump = requestAnimationFrame(() => goTo(id, Number.isFinite(p) ? Math.max(0, Math.min(0.999, p)) : 0));
       return () => cancelAnimationFrame(jump);
     }
-  }, [goTo]);
+  }, [goTo, fail]);
+
+  useEffect(() => {
+    // Someone who asked for less motion starts the journey themselves.
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches && !location.search.includes("motion=1") && !lastAttempt().n) return setMode("ask");
+    return start();
+  }, [start]);
+
+  // Nothing may stay stuck: a scene that stops loading is a failure too.
+  useEffect(() => {
+    if (mode !== "live" && mode !== "wait") return;
+    let seen = "", idle = 0, calm = 0;
+    const watch = setInterval(() => {
+      if (document.hidden || panel.current?.open || !navigator.onLine) return;
+      if (mode === "wait") {
+        if (++idle < RETRY_SECONDS) return;
+        idle = 0;
+        if (webglWorks(true)) location.reload();
+        return;
+      }
+      if (ready.current) {
+        idle = 0;
+        if (++calm === CALM_SECONDS) {
+          losses.current = 0;
+          forgetAttempts();
+        }
+        return;
+      }
+      calm = 0;
+      const now = actRef.current + (bar.current?.style.getPropertyValue("--f") ?? "");
+      if (now !== seen) {
+        seen = now;
+        idle = 0;
+      } else if (++idle >= STALLED_SECONDS) fail();
+    }, 1000);
+    return () => clearInterval(watch);
+  }, [mode, fail]);
 
   // main clock
   useEffect(() => {
@@ -335,14 +389,14 @@ export function Journey() {
     };
   }, [mode, span, goTo]);
 
-  // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; give up only if it keeps happening.
+  // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; reload the page if it keeps happening.
   // After a real crash the browser refuses new contexts for a moment, so each try waits longer than the last.
   const recover = useCallback(() => {
     ready.current = false;
     const pause = [250, 1500, 4000][losses.current++], from = actRef.current;
-    if (pause === undefined) return setMode("still");
+    if (pause === undefined) return fail();
     setTimeout(() => { if (actRef.current === from && !ready.current) setRebuild((n) => n + 1); }, pause);
-  }, []);
+  }, [fail]);
 
   // mount one three.js act; it takes over the canvas and graphics context of the one before
   useEffect(() => {
@@ -386,9 +440,8 @@ export function Journey() {
     })().catch((e) => {
       if (dead) return;
       // its context went while it was loading, or the browser would not give it one
-      if (canvas.getContext("webgl2")?.isContextLost() !== false) return lost();
-      console.error(e); // eslint-disable-line no-console
-      setMode("still");
+      if (canvas.getContext("webgl2")?.isContextLost() === false) console.error(e); // eslint-disable-line no-console
+      lost();
     });
     addEventListener("resize", size);
     return () => {
@@ -444,7 +497,32 @@ export function Journey() {
       </dialog>
     </>
   );
-  if (mode === "still") return <>{shortcuts}<Still /></>;
+  if (mode === "ask" || mode === "wait") return (
+    <>
+      <div className="stage" aria-hidden="true">
+        <picture className="opening">
+          <source media="(orientation: portrait)" srcSet="/img/opening-portrait.jpg" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/img/opening.jpg" alt="" />
+        </picture>
+      </div>
+      {shortcuts}
+      <main className="beats">
+        <section className="beat center on-home">{BEATS[0]!.body}</section>
+        <div className="notice" role="status">
+          {mode === "ask" ? <p>This site is a journey in 3D that moves as you scroll.</p> : <>
+            <p>The 3D view hasn’t started yet. It keeps trying by itself.</p>
+            <p>Closing other tabs, or restarting the browser, usually helps.</p>
+          </>}
+          <button type="button" onClick={() => {
+            if (mode === "ask") return void start();
+            saveAttempt({ ...lastAttempt(), n: 0 });
+            location.reload();
+          }}>{mode === "ask" ? "Start the journey" : "Try now"}</button>
+        </div>
+      </main>
+    </>
+  );
   return (
     <>
       <div className="stage" aria-hidden="true">
@@ -496,31 +574,5 @@ export function Journey() {
       </nav>
       <div style={{ height: `${ACTS.reduce((s, a) => s + a.vh, 0)}vh` }} aria-hidden="true" />
     </>
-  );
-}
-
-/** For reduced motion, very old devices, or any 3D failure: the same words over rendered stills. */
-function Still() {
-  return (
-    <main className="still">
-      {BEATS.map((b, n) => {
-        const first = BEATS.findIndex((x) => x.act === b.act) === n;
-        return (
-          <section key={n} className={first ? "lead-in" : ""}>
-            {first && (b.act === "home" ? (
-              <picture>
-                <source media="(orientation: portrait)" srcSet="/img/opening-portrait.jpg" />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/img/opening.jpg" alt="" />
-              </picture>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={`/img/still-${b.act}.jpg`} alt="" loading="lazy" />
-            ))}
-            <div className="copy">{b.body}</div>
-          </section>
-        );
-      })}
-    </main>
   );
 }

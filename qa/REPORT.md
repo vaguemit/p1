@@ -101,6 +101,14 @@ Now every chapter, including the black hole, fades to black, rebuilds and carrie
 
 **Known limit.** Jumping through four chapters within a second at the forced high setting on Intel, with about 1.7 GB of memory left, usually crashes the graphics. Chrome then blocks the page from 3D and visitors get the still page. The version before this change did the same. `qa/access.cjs`, which forces that setting, fails for this reason when memory is that low. With the medium setting, which the site picks on Intel, it passed twice in the same conditions.
 
+## No static page any more, 31 December
+
+The static page is gone. It used to appear after one refused graphics context, one loading error, or a fourth lost context. Now a scene is rebuilt up to three times, then the page reloads itself at the same place after 0.3, 2.5 and 6 seconds, at a lower quality from the second reload on. If that fails too, the opening picture stays up with the name, the shortcuts and a "Try now" button, and the page tries again every 30 seconds. A scene that makes no loading progress for 60 seconds also reloads. After 20 calm seconds the count starts over. Visitors who ask for less motion get the same picture with a "Start the journey" button.
+
+`qa/reload.cjs` forces six cases, and all pass: graphics refused twice, refused for long, a model file failing, shaders failing, a file that never arrives, and less motion. Journey, crash recovery and accessibility (mid tier) pass too.
+
+Not verified: the cause on the owner's own computer. Its log shows 114 low-memory warnings in three days, which fits lost graphics, but the failure was not seen in the owner's own browser window.
+
 ## Matched to the reference pictures, 31 December
 
 Each of the eight references was placed beside the closest live shot. Changed after that comparison:
@@ -108,16 +116,16 @@ Each of the eight references was placed beside the closest live shot. Changed af
 - **Truck:** faded green-grey dirt over the old white, which shows at the lifted edges, with peeling, rust and road dust. Median RGB of paint away from the rust: reference doors 54,63,60; site 76,90,94 in shade and 114,120,110 in sun, where the sunlit fender in the reference is 119,127,116.
 - **Saturn close-up:** reframed so the lit rings slope across the top, their dark shadow bands cross the bottom and the planet's edge stays out of view. A rose tint, only in this view, measured before the reframing. Median RGB: rings 156,126,109 against 159,125,108 in the reference; sunlit clouds 203,177,157 against 215,183,159.
 - **Turn into the corn:** nine shots from 0.50 to 0.70 show the truck leaving the road on the right, with the empty road on the left.
-- **High view of the road:** the camera is further back, so the truck is small in a wide field. The drone flies low on the left, level with the truck, and the view is darker.
+- **High view of the road:** the camera is further back, so the truck is small in a wide field. The drone flies low on the left, level with the truck, and the view is darker. The road is pale from the air, and the harvester stands at the far end of its track.
 - **Behind the truck in the corn:** the camera now flies over the cut lane, which runs from beneath it up to the truck. The view is darker and the crop blurs with speed around the truck.
 - **Wormhole, first view:** the camera lies over the docked Ranger's back. Landers used to hide most of the Ranger.
 - **Wormhole, far side:** the Endurance stays a small, sharp ring. The speed blur ends earlier.
 
 At fixed scroll the Endurance turns in docking, Saturn, wormhole and black hole pictures taken 1.5 s apart. It is still only while the camera rides on it. Over Saturn it is a point about 3 pixels wide at 1280 × 720.
 
-**Differences that remain:** the bands under Saturn are the rings' shadow, softer than in the reference. The road is browner than the reference's pale dirt, and the harvester is nearer. The supplied truck model is a single cab; the reference shows four doors.
+**Differences that remain:** the bands under Saturn are the rings' shadow, softer than in the reference. The harvester is nearer than in the reference. The supplied truck model is a single cab; the reference shows four doors.
 
-**After the last change to the two chase views:** types, lint and journey pass. Intel mid tier: 60 fps in the high view, 54 behind the truck. The high-tier wide view timed out twice while loading straight after a build, then loaded in every one of three later runs; the cause is not known. The other checks were not repeated.
+**After the last change to the two chase views:** types, lint and journey pass. Intel mid tier: 59 fps in the high view, 51 behind the truck. The high-tier wide view timed out twice while loading straight after a build, then loaded in every one of three later runs; the cause is not known. The other checks were not repeated.
 
 **Checks before that:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, once Node ran out of memory, and twice a scene did not load within 60 s while the computer was short of memory, which is the likely cause but not a proven one. Sound and music pass. Accessibility passes at the mid tier; at the forced high tier on Intel it stopped with a timeout, the known limit above. Music also stalled twice before passing twice; four instrumented runs did not reproduce it, so its cause is not known.
 

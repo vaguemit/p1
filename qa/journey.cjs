@@ -78,8 +78,9 @@ async function run() {
     }
     await page.getByRole("button", { name: "Contact", exact: true }).click();
     await page.locator("dialog[open]").getByRole("heading", { name: "Skills and contact" }).waitFor();
-    await page.goto(url + "?still=1");
-    await page.locator(".still").waitFor();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(url);
+    await page.getByRole("button", { name: "Start the journey" }).waitFor();
     assert.deepEqual(errors, []);
     console.log("Passed", focus || "chapters", "contact and reduced motion");
   } finally {
