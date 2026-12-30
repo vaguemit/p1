@@ -38,6 +38,11 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
 };
+/** What the air turns to between two neighbouring scenes while the held picture melts away. */
+const AIR: Partial<Record<string, string>> = {
+  "home earth": "#c9a877", "earth launch": "#c4cbcf", "launch orbit": "#070b14", "orbit saturn": "#010204", "saturn wormhole": "#02050c",
+  "wormhole water": "#a3aeb4", "water ice": "#d5dee3", "ice blackhole": "#000", "blackhole tesseract": "#140a03",
+};
 // The corridor and bedroom share geometry and one continuous camera path.
 const chapters = ACTS.flatMap<{ id: ActId; label: string; start: number; end: number }>(({ id, label }) => id === "tesseract"
   ? [{ id, label: "Tesseract", start: 0, end: 0.42 }, { id, label: "The room", start: 0.42, end: 1 }]
@@ -65,6 +70,7 @@ export function Journey() {
   const host = useRef<HTMLDivElement>(null);
   const opening = useRef<HTMLPictureElement>(null);
   const curtain = useRef<HTMLDivElement>(null);
+  const bridge = useRef<HTMLCanvasElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const beatEls = useRef<(HTMLElement | null)[]>([]);
   const pinEls = useRef<(HTMLElement | null)[]>([]);
@@ -112,6 +118,19 @@ export function Journey() {
     let raf = 0, last = performance.now(), cover = 1, swapping = false, t = 0;
     // Measure successive windows so late, expensive shots can also adapt.
     let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
+    // The last picture of the scene we leave stays up, drifting into the next one's air, until that one is ready.
+    let held = false, shoot = false;
+    const hold = (from: ActId, to: ActId) => {
+      const sheet = bridge.current, picture = host.current?.querySelector("canvas");
+      shoot = false;
+      if (!sheet || !picture?.width) return;
+      const k = Math.min(1, 1600 / picture.width);
+      sheet.width = Math.round(picture.width * k);
+      sheet.height = Math.round(picture.height * k);
+      sheet.getContext("2d")?.drawImage(picture, 0, 0, sheet.width, sheet.height);
+      curtain.current!.style.setProperty("--air", AIR[from + " " + to] ?? AIR[to + " " + from] ?? "#000");
+      held = true;
+    };
     // A new scene draws unseen until its pace is even, so nothing stutters as the curtain lifts.
     let even = 0, unseen = 0;
     const fixed = new URLSearchParams(location.search).has("fixed");
@@ -158,7 +177,7 @@ export function Journey() {
     const durations: number[] = [];
     const fetched = new Set<string>();
     const connection = (navigator as Navigator & {connection?: {saveData?: boolean}}).connection;
-    let prepared: ActId | undefined;
+    let prepared: ActId | undefined, heading = 1;
     // A vh-based timeline changes length on rotation. Restore the last requested
     // position before the next frame can select a different scene.
     let anchor: ActId | undefined, anchorProgress = 0;
@@ -207,6 +226,7 @@ export function Journey() {
       anchorProgress = raw;
       if (want !== actRef.current && !swapping) {
         // close the curtain, then let React tear the old act down
+        if (cover === 0) shoot = ready.current && !!live.current;
         cover = Math.min(1, cover + dt / .12);
         if (cover >= 1) {
           prepared = undefined;
@@ -226,11 +246,13 @@ export function Journey() {
         }
       } else if (want === actRef.current) {
         const d = raw - progress.current;
+        if (Math.abs(d) > .002) heading = d;
         progress.current += freeze ? d : d * (1 - Math.exp(-dt * 4.2));
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
-          if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / .24);
+          if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / (held ? .6 : .24));
+          if (cover === 0) held = false;
         }
       }
       const p = progress.current;
@@ -240,11 +262,15 @@ export function Journey() {
       }
       const preview = poster && !poster.hidden;
       if (scrub.current) scrub.current.value = String(raw);
-      if (curtain.current) put(curtain.current, "opacity", String(cover * cover * (3 - 2 * cover)));
+      if (curtain.current) {
+        put(curtain.current, "opacity", String(cover * cover * (3 - 2 * cover)));
+        curtain.current.classList.toggle("held", held);
+      }
       if (ready.current && live.current) {
         t += dt;
         live.current.setProgress(p);
         live.current.frame(freeze ? 0 : dt, freeze ? p * 12 : t);
+        if (shoot) hold(actRef.current!, want);
       }
       BEATS.forEach((b, n) => {
         const el = beatEls.current[n];
@@ -281,7 +307,8 @@ export function Journey() {
         if (el) put(el, "aria-current", current ? "step" : "false");
         if (el) put(el, "--f", String(value));
       });
-      const next = raw > .22 && ready.current && !connection?.saveData ? ACTS[i + 1]?.id : undefined;
+      // Fetch and decode the chapter in the direction of travel.
+      const next = ready.current && !connection?.saveData ? heading > 0 ? raw > .22 ? ACTS[i + 1]?.id : undefined : raw < .7 ? ACTS[i - 1]?.id : undefined : undefined;
       if (next && prepared !== next) {
         prepared = next;
         if (!fetched.has(next)) {
@@ -405,6 +432,7 @@ export function Journey() {
           <BlackHoleAct progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
         )}
         <div ref={curtain} className="curtain">
+          <canvas ref={bridge} className="bridge" />
           <picture ref={opening} className="opening">
             <source media="(orientation: portrait)" srcSet="/img/opening-portrait.jpg" />
             {/* eslint-disable-next-line @next/next/no-img-element */}
