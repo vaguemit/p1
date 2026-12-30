@@ -36,8 +36,8 @@ export const TRACK = /* glsl */ `
 export const FIELD_LIGHT = /* glsl */ `
   ${TRACK}
   uniform float uCross;
-  // two tracks cut across the field, one on each side of the road
-  float crossing(vec2 q){ return uDir < 0. && abs(q.x) < 86. ? abs(q.y - uCross + (q.x > 0. ? 11. : 0.)) : 99.; }
+  // two tracks cut across the field, one on each side of the road; the left one bends towards us far out
+  float crossing(vec2 q){ return uDir < 0. && abs(q.x) < 86. ? abs(q.y - uCross + (q.x > 0. ? 11. : -24. * smoothstep(44., 88., -q.x))) : 99.; }
   // how deep a point stands in the crop, measured from the nearest open ground
   float inside(vec3 P){ return uLane > .5 ? max(abs(P.x) - uLane, 0.) : P.z > -3. ? max(abs(P.x - pathX(P.z)) - 1.5, 0.) : 3.; }
   const float CROP = 2.12;
