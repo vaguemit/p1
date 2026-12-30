@@ -3,6 +3,7 @@
  * Both turn together about the dock axis, as the station never stops spinning.
  * Every movement is a function of scroll, so it plays the same in both directions.
  */
+import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
 import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -189,6 +190,7 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
 
   const at = new THREE.Vector3(), pos = new THREE.Vector3();
   /** Sideways error still to be flown out, before contact. */
+  let heard = 0;
   const error = (p: number) => 1 - clamp((p - CUT) / (TOUCH - CUT));
   const lateral = (p: number) => { const e = error(p); return { x: 1.5*e*e*Math.cos(e*5.2), y: -.95*e*e*Math.cos(e*4.1+.5), roll: .42*(1-ramp(p,.62,.81)) }; };
 
@@ -199,6 +201,9 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
       if (!rig.visible) return 0;
       uT.value = time;
       uPx.value = pixels;
+      if (passes(heard, p, TOUCH)) cue("clunk", .8);
+      if (passes(heard, p, LOCK - .012)) cue("lock", 1);
+      heard = p;
       const e = error(p), now = lateral(p), lock = ramp(p,LOCK-.03,LOCK);
       // Closing speed falls with distance, then the soft-capture ring takes up the last of it and rings down.
       const k = clamp((p - TOUCH) / (LOCK - TOUCH)), settle = p > TOUCH ? .085 * Math.exp(-4.6*k) * Math.cos(k*15) * (1-lock) : .085;
@@ -211,8 +216,10 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
       for (const { jet, go, x, z } of jets) {
         const want = -x*push + (z > 0 ? 1 : -1)*x*twist;
         const beat = .5 + .5*Math.sin(p*240 + z*2 + x);
+        const was = go.value;
         go.value = clamp(want*1.5 - .1) * smooth(beat) * (1 - ramp(p,TOUCH-.03,TOUCH-.005));
         jet.visible = go.value > .01;
+        if (was < .25 && go.value >= .25) cue("puff", .5 + .5*go.value, Math.sign(x)*.35);
       }
       // the Ranger's soft collar shortens under load and swells to keep its volume
       const press = p > TOUCH ? .16 * Math.exp(-4.6*k) * Math.abs(Math.cos(k*15)) * ramp(p,TOUCH,TOUCH+.006) + .05*lock : 0;
