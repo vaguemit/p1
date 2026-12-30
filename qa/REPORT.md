@@ -91,7 +91,15 @@ The previous picture stays up during these, so there is no black screen. The lon
 
 ## Checks run on this build
 
-Passed: type check; ESLint with no errors (five style warnings); model validation, ten files, no errors or warnings; all chapters, contact and reduced motion; keyboard, project links, rotation, context loss and résumé page; ten music loops, mute and resume; sound levels in every chapter; context recovery. A 660-frame sweep found no black, stuck or repeated frames and no page errors. Its flagged jumps are camera cuts, cloud crossings and fast turns in the room. Eight of the nine chapter changes were filmed in both directions, before the sound and layout work.
+Passed: type check; ESLint with no errors (five style warnings); model validation, ten files, no errors or warnings; all chapters, contact and reduced motion; keyboard, project links, rotation, context loss and résumé page; ten music loops, mute and resume; sound levels in every chapter; context recovery (see below). A 660-frame sweep found no black, stuck or repeated frames and no page errors. Its flagged jumps are camera cuts, cloud crossings and fast turns in the room. Eight of the nine chapter changes were filmed in both directions, before the sound and layout work.
+
+## Recovery from a graphics crash, added 31 December
+
+The first version of this report said every scene recovers. That was wrong: the black hole chapter was not covered and stayed white. The tries were also used up within 0.3 s, too fast after a real crash, when the browser refuses new graphics for a moment.
+
+Now every chapter, including the black hole, fades to black, rebuilds and carries on. It tries after 0.25, 1.5 and 4 s, up to three times per visit, and then shows the still page. The black hole engine itself was not changed. With Chrome's graphics process really crashed, the ocean came back in 2.9 to 6.0 s and the black hole in 3.4 to 4.3 s. `qa/recover.cjs` covers both.
+
+**Known limit.** Jumping through four chapters within a second at the forced high setting on Intel, with about 1.7 GB of memory left, usually crashes the graphics. Chrome then blocks the page from 3D and visitors get the still page. The version before this change did the same. `qa/access.cjs`, which forces that setting, fails for this reason when memory is that low. With the medium setting, which the site picks on Intel, it passed twice in the same conditions.
 
 ## Not verified or incomplete
 
