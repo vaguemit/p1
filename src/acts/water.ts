@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { SMOKE, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
-import { Grade, NOISE, Pointer, Rail, STARS, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, offset, ramp, retire, rng, steps, warmUp, window4 } from "./kit";
+import { Grade, NOISE, Pointer, Rail, STARS, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, warmUp, window4 } from "./kit";
 
 const FLOOR = -0.45;
 
@@ -422,8 +422,10 @@ ${NOISE}
     }));
     envScene.add(envDome);
     grade.preparePost(cam);
+    mapNoise(skyScene);
+    mapNoise(scene);
     grade.compileHDR(skyScene, ortho);
-    const [[{ model: a, legs }, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene)]);
+    const [[{ model: a, legs }, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene), readyNoise(renderer)]);
     envDome.geometry.dispose();
     retire(renderer, envDome.material as THREE.Material);
     shared.tSmoke.value = smoke;
@@ -488,6 +490,7 @@ ${NOISE}
       plumes.push(c);
     }
     pose(0, 0);
+    mapNoise(scene);
     planes(open);
     await grade.warm(scene, cam);
     // The reflection uses the same shaders, drawn into a buffer of its own.

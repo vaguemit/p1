@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, weather } from "./effects";
-import { Grade, NOISE, bakeNoise, mapNoise, mapped, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { Grade, NOISE, mapNoise, mapped, noiseTable, readyNoise, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
 import { readAway } from "./files";
 import { TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
 
@@ -185,7 +185,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     uS: { value: 0 }, uHouse: { value: -1000 }, uCam: { value: new THREE.Vector3() },
     uTurnDistance: { value: -1e4 }, uLane: { value: EDGE }, uDir: { value: 1 }, uCross: { value: 0 }, uAir: { value: new THREE.Vector3() }, uTurn: { value: 0 }, uWake: { value: 0 },
     tAir: { value: null as THREE.Texture | null }, uInvVP: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) },
-    tSmoke: { value: null as THREE.Texture | null }, tNoise: { value: null as THREE.Texture | null },
+    tSmoke: { value: null as THREE.Texture | null }, tNoise: noiseTable.u, tBroad: noiseTable.broad,
   };
   const tabled = !home && tier.name !== "high";
   let slid = 0, washing: Ropes | null = null;
@@ -194,7 +194,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const sky_ = home ? SKY : FIELD_SKY, light_ = home ? LIGHT : FIELD_LIGHT;
   const crop: Record<string, string> = home ? {} : { FIELD: "", ...(tier.post ? {} : { FLATFOG: "" }) };
   const span = reach(tier);
-  let airRT: THREE.WebGLRenderTarget | null = null, noiseRT: THREE.WebGLRenderTarget | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
+  let airRT: THREE.WebGLRenderTarget | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
 
   // ---------- sky, hills, stars ----------
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
@@ -277,6 +277,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     fragmentShader: `#define OCT 4\n${NOISE}${sky_}${light_} uniform float ${home ? "uS, " : ""}uHouse; uniform vec3 uAir; varying vec3 vW; varying float vTop, vLift; ${YARD}
       // the road in relief: worn ruts, a grassy crown, stones and washed-out grooves
       float relief(vec2 q){ float t = abs(abs(q.x) - .88 + .16*(vn(vec2(q.y*.14,2.))-.5)); return .42 * smoothstep(.06,.34,t) + .34 * vn(q * vec2(13.,11.)) + .24 * vn(q * vec2(31.,27.)); }
+      ${noiseTable.on ? "uniform sampler2D tBroad; float fbm4(vec2 p){ return textureLod(tBroad, p / 64. + .5, 0.).r; }" : "float fbm4(vec2 p){ return fbm(p); }"}
+      // noise that fades to its average before it can alias, and is not looked up once it has
+      float calm(vec2 q, float k){ return k > 0. ? mix(.5, vn(q), k) : .5; }
       void main(){
         vec3 V = vW - cameraPosition; float dist = length(V); V /= dist;
         vec2 q = vec2(vW.x, vW.z - uS); float ax = abs(q.x)
@@ -293,60 +296,68 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           float over = max(h - lift, 0.); q -= d * over / max(over + was, 1e-3); h = relief(q);
           cave = mix(1., clamp(.62 + .62 * h - 1.1 * max(relief(q + uSun.xz * .07) - h, 0.), .3, 1.25), smoothstep(0., .03, deep)); ax = abs(q.x);
         }
+        // Closed canopy far from any track hides the road, the verge and the soil: leave them out.
+        bool top = false;
+        #ifdef FIELD
+          float cross_ = crossing(vW.xz);
+          bool wheels = (uLane < .5 || uTurnDistance > 0. && q.x > 2.7) && vW.z > -3.;
+          top = ax > ${(EDGE + 0.05).toFixed(2)} && vTop >= .3 && vLift >= .85 && cross_ > 2.4 && !(wheels && abs(q.x-pathX(vW.z)) < 1.65);
+        #endif
+        float rut = 0., gravel = .5, broad = .5, grooves = .5, tuft = .5, fine = .5, edge = 1.; vec3 dirt = vec3(0.), grass = vec3(0.);
+        if (!top) {
         // road
         float track = abs(ax - .88 + .16*(vn(vec2(q.y*.14,2.))-.5));
-        float rut = 1.-smoothstep(.085,.29,track);
-        float gravel = mix(.5, vn(q * vec2(34., 26.)), smoothstep(.05, .012, max(px, pz * .3))), broad = fbm(q * vec2(.9, .16));
-        vec3 dirt = mix(vec3(.16,.095,.055), vec3(.39,.254,.155), broad) * (.54 + .89 * gravel) * mix(.86, 1.26, rut);
-        float grooves = vn(vec2(track*42., q.y*.83));
+        rut = 1.-smoothstep(.085,.29,track);
+        gravel = calm(q * vec2(34., 26.), smoothstep(.05, .012, max(px, pz * .3))); broad = fbm(q * vec2(.9, .16));
+        dirt = mix(vec3(.16,.095,.055), vec3(.39,.254,.155), broad) * (.54 + .89 * gravel) * mix(.86, 1.26, rut);
+        grooves = vn(vec2(track*42., q.y*.83));
         dirt *= 1. + (grooves-.5)*.42*rut*(1.-smoothstep(.01,.05,px));
         dirt *= cave;
         dirt *= 1.-.43*smoothstep(.68,.87,vn(q*vec2(5.,6.)))*(1.-smoothstep(.04,.23,pz));
         // verge grass
-        float tuft = fbm(q * vec2(3.1, 2.2)); float fine = mix(.5, vn(q * vec2(40., 13.)), smoothstep(.05, .01, px));
-        vec3 grass = mix(vec3(.105,.125,.032), vec3(.27,.235,.075), tuft) * (.55 + .8 * fine);
-        float edge = smoothstep(${(ROAD - 0.35).toFixed(2)}, ${(ROAD + 0.35).toFixed(2)}, ax + (tuft - .5) * .9);
+        tuft = fbm(q * vec2(3.1, 2.2)); fine = calm(q * vec2(40., 13.), smoothstep(.05, .01, px));
+        grass = mix(vec3(.105,.125,.032), vec3(.27,.235,.075), tuft) * (.55 + .8 * fine);
+        edge = smoothstep(${(ROAD - 0.35).toFixed(2)}, ${(ROAD + 0.35).toFixed(2)}, ax + (tuft - .5) * .9);
+        }
         vec3 alb = mix(dirt, grass, edge);
         float nl = max(uSun.y, .03) * 1.15 + .22;
         // corn canopy: rows, plants, and broad patches, each fading to its average before it can alias
         float corn = smoothstep(${(EDGE - 0.05).toFixed(2)}, ${(EDGE + 0.05).toFixed(2)}, ax) * smoothstep(.02, .3, vTop) * (1. - yard(vW.xz));
         #ifdef FIELD
-          float cut_ = 1. - smoothstep(1.3, 1.9, crossing(vW.xz) + (tuft - .5) * .8);
+          float cut_ = 1. - smoothstep(1.3, 1.9, cross_ + (tuft - .5) * .8);
           alb = mix(alb, mix(dirt, grass, .35), cut_ * step(${EDGE.toFixed(2)}, ax)); corn *= 1. - cut_;
         #endif
         if (corn > 0.) {
         #ifdef FIELD
           // No canopy contribution below the first visible layer.
-          vec3 floor_ = mix(vec3(.105,.070,.042), vec3(.235,.170,.085), smoothstep(.52,.78, vn(q * vec2(9., 6.)))) * (.55 + .7 * vn(q * 31.));
+          vec3 floor_ = top ? vec3(0.) : mix(vec3(.105,.070,.042), vec3(.235,.170,.085), smoothstep(.52,.78, vn(q * vec2(9., 6.)))) * (.55 + .7 * vn(q * 31.));
           if (vLift <= .35) alb = mix(alb, floor_, corn);
           else {
         #endif
         float rowNoise = vn(q * vec2(.46,.09)) - .5;
         float row = mix(.5, .5 + .5 * cos(q.x * 8.267 + rowNoise*1.65), 1. - smoothstep(.07,.29,px));
-        float plant = mix(.5, vn(q * vec2(5.2, 4.4)), smoothstep(.3, .07, max(px, pz * .4)));
-        float leafy = mix(.5, vn(q * vec2(17., 15.)), smoothstep(.09, .02, max(px, pz * .4)));
-        float patch_ = fbm(q * vec2(.012, .0045) + 7.);
-        float band = fbm(q * vec2(.006, .022) + vec2(2., 19.));
+        float plant = calm(q * vec2(5.2, 4.4), smoothstep(.3, .07, max(px, pz * .4)));
+        float leafy = calm(q * vec2(17., 15.), smoothstep(.09, .02, max(px, pz * .4)));
+        float patch_ = fbm4(q * vec2(.012, .0045) + 7.);
+        float band = fbm4(q * vec2(.006, .022) + vec2(2., 19.));
         vec3 can = mix(vec3(.028,.038,.004), vec3(.113,.137,.012), clamp(row * .24 + plant * .53 + leafy * .31, 0., 1.)) * mix(.54, 1.46, patch_);
         can = mix(can, vec3(.088,.097,.011) * mix(.8, 1.25, patch_), smoothstep(60., 700., dist) * .65);
         can *= mix(vec3(.58,.65,.57), vec3(1.78,1.5,.9), smoothstep(.29,.67,band));
         // Row relief and the seed pattern stay pinned to the same soil at all heights.
         float gust = vn(q * vec2(.092,.043) - vec2(uT*.26,0.));
         float comb = .5 + .5*cos(q.x*8.26735 + 1.65*rowNoise + .52*gust);
-        float grain = mix(.5, vn(q*vec2(3.,2.9)), 1.-smoothstep(.16,.58,max(px,pz)));
+        float grain = calm(q*vec2(3.,2.9), 1.-smoothstep(.16,.58,max(px,pz)));
         float blade = mix(.5, .28*grain + .72*comb,1.-smoothstep(.08,.36,px));
         float crown = clamp(.54*blade + .68*grain - .16,0.,1.);
         can *= mix(vec3(.42,.48,.36),vec3(1.28,1.12,.82),crown) * (.79+.24*gust);
         // Long furrows need anisotropic filtering. Keep cross-row contrast
         // while averaging the individual stalks along the viewing direction.
-        float breakup = vn(vec2(q.x*2.65, q.y*.66));
-        float tuftLight = mix(.5, breakup, 1.-smoothstep(.36,1.8,pz));
+        float tuftLight = calm(vec2(q.x*2.65, q.y*.66), 1.-smoothstep(.36,1.8,pz));
         float clumps = vn(vec2(q.x*.79,q.y*.19) + 9.);
         // Filter along each row separately. Small irregular leaf glints survive
         // at grazing angles without making the distant canopy a striped plane.
-        float ripples = vn(q*vec2(5.8,1.9)+vec2(2.*gust,clumps));
-        float tops = vn(q*vec2(11.3,4.2)+vec2(gust,2.*ripples));
-        float motes = mix(.5,tops,1.-smoothstep(.24,.98,pz));
+        float ripples = pz < 2.8 ? vn(q*vec2(5.8,1.9)+vec2(2.*gust,clumps)) : .5;
+        float motes = calm(q*vec2(11.3,4.2)+vec2(gust,2.*ripples), 1.-smoothstep(.24,.98,pz));
         float tissue = mix(.5,ripples,1.-smoothstep(.7,2.8,pz));
         can *= .44 + 1.06*smoothstep(.18,.83,motes*.51+tissue*.49);
         can += vec3(.135,.114,.019)*smoothstep(.6,.87,motes)*(.28+blade);
@@ -377,11 +388,11 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         float sh = smoothstep(${EDGE.toFixed(2)} - reach - .35, ${EDGE.toFixed(2)} - reach + .35, side + (vn(vec2(q.y * 2.6, 1.)) - .5) * .9) * (1. - corn) * (1. - yard(vW.xz)) * step(side, ${EDGE.toFixed(2)});
         #ifdef FIELD
           vec3 at = vec3(vW.x, .04, vW.z);
-          sh = 1. - canopySun(at);
+          sh = top ? 0. : 1. - canopySun(at);
           float inCrop = corn * (1. - smoothstep(.35,.85,vLift));
           sh = mix(sh, 0., corn * smoothstep(.35,.85,vLift));
           if (inCrop > 0.) A = A * mix(1., canopySky(at), inCrop) + canopyBounce(at, 0.) * .5 * inCrop;
-          if ((uLane < .5 || uTurnDistance > 0. && q.x > 2.7) && vW.z > -3.) {
+          if (wheels && !top) {
             float lane = abs(q.x-pathX(vW.z));
             float tire = 1.-smoothstep(.10,.24,abs(lane-.88)+.055*(fine-.5));
             float rolled = (1.-smoothstep(1.1,1.6,lane))*smoothstep(-3.,-.6,vW.z);
@@ -778,7 +789,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   }
   async function prepareLight() {
     pose(0, 0);
-    if (tabled) u.tNoise.value = (noiseRT = await bakeNoise(renderer)).texture;
+    await readyNoise(renderer);
     if (process.env.NEXT_PUBLIC_BAKE_LIGHTING !== "1" && await cachedLight()) return;
     if (home) u.uDay.value = .6;
     else {
@@ -831,7 +842,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         home ? null : tick(plantField(scene, tier, u, cornGeometry)),
         smoke, loadLocal("combine"),
       ] as const);
-      if (tabled) mapNoise(scene, u.tNoise, "uSun");
+      mapNoise(scene);
       grade.prepare(scene, cam);
       const [[tm, dm, hm, maize, plants, texture, machine]] = await Promise.all([assets, prepareLight()]);
       if (machine) {
@@ -967,7 +978,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       lastS = drive(p);
       pose(0, 0);
       onProgress(.82);
-      if (tabled) mapNoise(scene, u.tNoise, "uSun"); // the plants arrived since
+      mapNoise(scene); // the plants arrived since
       await grade.warm(scene, cam);
       onProgress(1);
     },
@@ -1059,7 +1070,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     dispose() {
       pointer.dispose();
       airRT?.dispose();
-      noiseRT?.dispose();
       retire(renderer, cornMat);
       grade.dispose();
       disposeAll(renderer, scene);

@@ -52,6 +52,7 @@ export function makeRenderer(canvas: HTMLCanvasElement, tier: Tier, context: THR
     shared.set(canvas, r);
     held.set(r, new Set());
   }
+  noiseTable.on = tier.name !== "high";
   delete canvas.dataset.assets;
   if (new URLSearchParams(location.search).has("debug")) {
     const assets = new Set<string>();
@@ -347,6 +348,9 @@ const gradeFrag = /* glsl */ `
       c += s / 12. * uRays;
     }
     #endif
+    #ifdef COMBINED_GLOW
+    c *= vec3(1.0054, 1.0054, 1.0108); // the average of what the packed picture buffer rounds down
+    #endif
     c = aces(c * uExposure / .6);
     c = c * uGain + uLift * (1. - c);
     float l = dot(c, vec3(.2126, .7152, .0722));
@@ -440,8 +444,12 @@ export class Grade {
     gradeBuffers.delete(r);
     const depth = previous?.rt.depthTexture ?? new THREE.DepthTexture(4, 4);
     depth.type = THREE.UnsignedIntType;
+    // Graphics built into a processor share memory with everything else. Eleven-bit floats hold the same
+    // range in half the space; what they round away is put back in the grade, and is finer than the grain.
+    const packed = tier.name === "mid";
     this.rt = previous?.rt ?? new THREE.WebGLRenderTarget(4, 4, {
-      type: THREE.HalfFloatType,
+      type: packed ? THREE.UnsignedInt101111Type : THREE.HalfFloatType,
+      format: packed ? THREE.RGBFormat : THREE.RGBAFormat,
       samples: tier.name === "high" ? 4 : 2,
       depthTexture: depth,
     });
@@ -611,6 +619,7 @@ export class Grade {
 
   /** Compile the effects and upload the scene before the first live draw. */
   async warm(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
+    await readyNoise(this.r);
     // A single traversal also compiles invisible meshes and all material slots.
     this.prepare(scene, cam);
     await warmUp(this.r, scene, cam, { into: this.tier.post ? this.rt : null });
@@ -941,6 +950,7 @@ export function disposeAll(r: THREE.WebGLRenderer, ...scenes: THREE.Object3D[]) 
     }
   }
   skeletons.forEach(skeleton => skeleton.dispose());
+  for (const kept of [noiseTable.u, noiseTable.broad]) if (kept.value) tex.delete(kept.value);
   tex.forEach((t) => t.dispose());
   r.renderLists.dispose();
   leaving.get(r)?.();
@@ -978,24 +988,40 @@ const NOISE_MAP = NOISE.replace(/float vn\(vec2 p\)\{[\s\S]*?f\.y\); \}/, `unifo
   float vn(vec2 p){ vec2 i = floor(p), f = p - i; f = f*f*f*(f*(f*6.-15.)+10.); return textureLod(tNoise, (i + f + .5) / 1024., 0.).r; }`);
 export const mapped = (glsl: string) => glsl.replace(NOISE, () => NOISE_MAP);
 
-export async function bakeNoise(r: THREE.WebGLRenderer) {
-  const rt = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    depthTest: false, toneMapped: false, vertexShader: "void main(){ gl_Position = vec4(position.xy, 0., 1.); }",
-    fragmentShader: `#define OCT 1\n${NOISE} void main(){ gl_FragColor = vec4(h21(floor(gl_FragCoord.xy)), 0., 0., 1.); }`,
-  }));
-  quad.frustumCulled = false;
-  await bake(r, rt, quad);
-  return rt;
+/** One table per renderer, kept between scenes. High-tier devices compute the noise instead. */
+export const noiseTable = { on: false, u: { value: null as THREE.Texture | null }, /** four octaves summed, for shapes many metres wide */ broad: { value: null as THREE.Texture | null } };
+const tables = new WeakMap<THREE.WebGLRenderer, Promise<THREE.Texture[]>>();
+
+/** Make the table if this device reads one. Lattice points from -512 to 511 hold exactly what h21 gives them. */
+export async function readyNoise(r: THREE.WebGLRenderer) {
+  if (!noiseTable.on) return;
+  let table = tables.get(r);
+  if (!table) tables.set(r, (table = (async () => {
+    const made: THREE.Texture[] = [];
+    for (const [wrap, value] of [[THREE.RepeatWrapping, "vec2 i = floor(gl_FragCoord.xy); i -= 1024. * step(512., i); float v = h21(i);"], [THREE.MirroredRepeatWrapping, "float v = fbm((gl_FragCoord.xy - 512.) / 16.);"]] as const) {
+      const rt = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, wrapS: wrap, wrapT: wrap });
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+        depthTest: false, toneMapped: false, vertexShader: "void main(){ gl_Position = vec4(position.xy, 0., 1.); }",
+        fragmentShader: `#define OCT 4\n${NOISE} void main(){ ${value} gl_FragColor = vec4(v, 0., 0., 1.); }`,
+      }));
+      quad.frustumCulled = false;
+      await bake(r, rt, quad);
+      made.push(rt.texture);
+    }
+    return made;
+  })()));
+  [noiseTable.u.value, noiseTable.broad.value] = await table as [THREE.Texture, THREE.Texture];
 }
 
-/** Let every shader in a scene that carries these uniforms read its noise from the table. */
-export function mapNoise(root: THREE.Object3D, tNoise: THREE.IUniform, has: string) {
+/** Let the shaders of a scene read their noise from the table, on devices that keep one. */
+export function mapNoise(root: THREE.Object3D) {
+  if (!noiseTable.on) return;
   root.traverse((o) => {
     const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
-    if (!m?.isShaderMaterial || m.side === THREE.BackSide /* the sky keeps its own clouds */ || !(has in m.uniforms) || !m.fragmentShader.includes(NOISE)) return;
+    if (!m?.isShaderMaterial || !(m.vertexShader + m.fragmentShader).includes(NOISE)) return;
+    m.vertexShader = mapped(m.vertexShader);
     m.fragmentShader = mapped(m.fragmentShader);
-    m.uniforms.tNoise = tNoise;
+    m.uniforms.tNoise = noiseTable.u;
   });
 }
 
