@@ -13,7 +13,7 @@ bun run build && bun run start
 - **Scenes:** `src/acts/`. **Scroll order, transitions and speed control:** `src/stage/Journey.tsx`.
 - **Sound:** `src/stage/sound.ts` plays the music, `src/stage/foley.ts` makes each place's own sound live. Nothing plays or downloads until the visitor turns sound on.
 - **Models:** made by the scripts in `blender/` (`blender/bake_all.sh truck` rebuilds one). `tesseract.glb` is the exception, see below.
-- **Testing links:** `?act=water&p=0.4&freeze=1` jumps to a moment, `?tier=low|mid|high` sets quality, `?still=1` shows the no-motion version.
+- **Testing links:** `?act=water&p=0.4&freeze=1` jumps to a moment, `?tier=low|mid|high` sets quality. If the 3D fails, the page rebuilds the scene, then reloads itself at the same place; `qa/reload.cjs` tests this.
 
 **Before publishing:** the Tesseract model is "Interstellar - Tesseract scene (final)" by fisher007 and has no licence for public use. Get written permission first.
 
