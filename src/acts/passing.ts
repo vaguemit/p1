@@ -140,14 +140,14 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         flare.at.value.set(lerp(-.45,-.40,k)*lerp(1,1.35,narrow),lerp(.29,.33,k));
         flare.go.value = .92+.08*Math.sin(t*1.7);
       } else if (take === 1) {
-        // Just beneath the rings, over the line where day ends.
+        // Just beneath the rings, over the line where day ends: the lit sheet slopes across the top, its shadow bands the bottom.
         const k = (p - CLOSE) / (ALONE - CLOSE);
-        lens(lerp(37,56,narrow));
-        const a = lerp(-.20,.16,k), near = lerp(1.93,1.86,k);
-        cam.position.set(Math.sin(a)*near,lerp(-.070,-.060,k),Math.cos(a)*near).multiplyScalar(R);
-        at.set(lerp(-.05,.06,k),lerp(-.085,-.055,k),0).multiplyScalar(R);
+        lens(lerp(23.5,42,narrow));
+        const a = lerp(-.03,.10,k), near = lerp(2.22,2.17,k);
+        cam.position.set(Math.sin(a)*near,lerp(-.062,-.057,k),Math.cos(a)*near).multiplyScalar(R);
+        at.set(lerp(-.06,.04,k),lerp(-.176,-.168,k),0).multiplyScalar(R);
         cam.lookAt(at);
-        cam.rotateZ(-.055);
+        cam.rotateZ(.05);
         cam.updateMatrixWorld();
         const wide = Math.min(1,cam.aspect/1.4);
         dot.position.set(lerp(-.44,.36,k)*wide*gate.x,lerp(.10,-.16,k)*gate.y,-1).multiplyScalar(45).applyMatrix4(cam.matrixWorld);
