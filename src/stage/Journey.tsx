@@ -18,6 +18,7 @@ const FACTORY: Record<Exclude<ActId, "blackhole">, () => Promise<ActFactory>> = 
   home: () => import("@/acts/earth").then((m) => m.createHome),
   launch: () => import("@/acts/launch").then((m) => m.createLaunch),
   orbit: () => import("@/acts/orbit").then((m) => m.createOrbit),
+  saturn: () => import("@/acts/passing").then((m) => m.createSaturn),
   wormhole: () => import("@/acts/orbit").then((m) => m.createWormhole),
   earth: () => import("@/acts/earth").then((m) => m.createEarth),
   water: () => import("@/acts/water").then((m) => m.createWater),
@@ -28,16 +29,18 @@ const FACTORY: Record<Exclude<ActId, "blackhole">, () => Promise<ActFactory>> = 
 const AHEAD: Partial<Record<ActId, string[]>> = {
   home: ["/light/home.hdrz", ...["truck","combine","corn","house"].map(name => `/models/local/${name}.glb`)],
   earth: ["/light/earth.hdrz", "/models/fx/smoke.webp", "/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
-  launch: ["/models/fx/smoke.webp"],
-  orbit: ["ring.glb","astronaut.glb","idss.glb","saturn.jpg","bands.png"].map(file => `/models/local/${file}`),
-  water: ["/models/fx/smoke.webp", "/models/probe.glb", "/models/local/tars.glb"],
-  ice: ["/models/local/ice.glb","/models/probe.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
+  launch: ["/models/fx/smoke.webp", "/models/local/ranger.glb"],
+  orbit: ["ranger.glb","ring.glb","idss.glb"].map(file => `/models/local/${file}`),
+  saturn: ["saturn.glb","saturn-atlas.webp","saturn-bump.webp","bands.png","enceladus.webp","ring.glb","ranger.glb"].map(file => `/models/local/${file}`),
+  water: ["/models/fx/smoke.webp", "/models/local/ranger.glb", "/models/local/tars.glb"],
+  ice: ["/models/local/ice.glb","/models/local/ranger.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
+  wormhole: ["/models/local/ring.glb","/models/local/ranger.glb"],
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
 };
 // The corridor and bedroom share geometry and one continuous camera path.
 const chapters = ACTS.flatMap<{ id: ActId; label: string; start: number; end: number }>(({ id, label }) => id === "tesseract"
-  ? [{ id, label: "Tesseract", start: 0, end: 0.42 }, { id, label: "Room", start: 0.42, end: 1 }]
+  ? [{ id, label: "Tesseract", start: 0, end: 0.42 }, { id, label: "The room", start: 0.42, end: 1 }]
   : [{ id, label, start: 0, end: 1 }]);
 const sm = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -136,7 +139,8 @@ export function Journey() {
         tier.current.lean = true;
         return;
       }
-      scale.current = Math.max(0.58, scale.current * 0.84);
+      // Give up only as many pixels as the frame is late by.
+      scale.current = Math.max(0.58, scale.current * Math.min(.95, Math.max(.84, Math.sqrt(16.2 / avg))));
       live.current?.resize(innerWidth * scale.current, innerHeight * scale.current);
     };
     // Most of these stay as they were from frame to frame, and even rewriting the same value costs time.
