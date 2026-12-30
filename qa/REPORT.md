@@ -116,14 +116,14 @@ Each of the eight references was placed beside the closest live shot. Changed af
 - **Truck:** faded green-grey dirt over the old white, which shows at the lifted edges, with peeling, rust and road dust. Median RGB of paint away from the rust: reference doors 54,63,60; site 76,90,94 in shade and 114,120,110 in sun, where the sunlit fender in the reference is 119,127,116.
 - **Saturn close-up:** reframed so the lit rings slope across the top, their dark shadow bands cross the bottom and the planet's edge stays out of view. A rose tint, only in this view, measured before the reframing. Median RGB: rings 156,126,109 against 159,125,108 in the reference; sunlit clouds 203,177,157 against 215,183,159.
 - **Turn into the corn:** nine shots from 0.50 to 0.70 show the truck leaving the road on the right, with the empty road on the left.
-- **High view of the road:** the camera is further back, so the truck is small in a wide field. The drone flies low on the left, level with the truck, and the view is darker. The road is pale from the air, and the harvester stands at the far end of its track.
+- **High view of the road:** the camera is further back, so the truck is small in a wide field. The drone flies low on the left, level with the truck, and the view is darker. The road is pale from the air, and the harvester stands at the far end of a longer track. In this view alone the drone is drawn at 62% of its size, to read as small as in the reference.
 - **Behind the truck in the corn:** the camera now flies over the cut lane, which runs from beneath it up to the truck. The view is darker and the crop blurs with speed around the truck.
 - **Wormhole, first view:** the camera lies over the docked Ranger's back. Landers used to hide most of the Ranger.
 - **Wormhole, far side:** the Endurance stays a small, sharp ring. The speed blur ends earlier.
 
 At fixed scroll the Endurance turns in docking, Saturn, wormhole and black hole pictures taken 1.5 s apart. It is still only while the camera rides on it. Over Saturn it is a point about 3 pixels wide at 1280 × 720.
 
-**Differences that remain:** the bands under Saturn are the rings' shadow, softer than in the reference. The harvester is nearer than in the reference. The supplied truck model is a single cab; the reference shows four doors.
+**Differences that remain:** the bands under Saturn are the rings' shadow, softer than in the reference. The supplied truck model is a single cab; the reference shows four doors.
 
 **After the last change to the two chase views:** types, lint and journey pass. Intel mid tier: 59 fps in the high view, 51 behind the truck. The high-tier wide view timed out twice while loading straight after a build, then loaded in every one of three later runs; the cause is not known. The other checks were not repeated.
 
