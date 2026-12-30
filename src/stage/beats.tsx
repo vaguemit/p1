@@ -41,7 +41,7 @@ export const BEATS: Beat[] = [
     body: (<><p className="lead">{person.summary}</p></>),
   },
   {
-    act: "earth", t: [0.395, 0.425, 0.49, 0.525], side: "right",
+    act: "earth", t: [0.385, 0.41, 0.462, 0.486], side: "right",
     body: (
       <>
         <p className="when">{codeforces.title}</p>
