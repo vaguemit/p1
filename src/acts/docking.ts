@@ -1,174 +1,243 @@
-import { coated, weather } from "./effects";
+/**
+ * The supplied Ranger backs its stern port onto the front port of the supplied Endurance.
+ * Both turn together about the dock axis, as the station never stops spinning.
+ * Every movement is a function of scroll, so it plays the same in both directions.
+ */
 import * as THREE from "three";
-import { eachMesh, lerp, ramp } from "./kit";
+import { DecalGeometry } from "three/examples/jsm/geometries/DecalGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { shake, weather } from "./effects";
+import { PORT } from "./endurance";
+import { NOISE, Rail, clamp, eachMesh, ramp, rng, window4 } from "./kit";
+import { AXLE, STERN } from "./ranger";
+import { CUT } from "./separation";
+import type { Tier } from "@/stage/tier";
 
-// A sphere and its inclined ring plane share one depth test. The bands texture
-// is radial, so the same narrow strip shades the foreground and far side.
-export const saturn = /* glsl */ `
-  uniform sampler2D globe, bands;
-  uniform float approach;
-  vec3 saturnView(vec2 uv) {
-    vec3 rd = normalize(vec3(uv,-1.));
-    vec3 center = vec3(-.09+.38*approach,.06-.24*approach,-4.7+1.85*approach);
-    vec3 axis = normalize(vec3(-.31,.94,.23));
-    vec3 sun = normalize(vec3(-.77,.56,.18));
-    vec3 col = night(uv+vec2(.06*progress,0.));
-    float along = dot(center,rd);
-    float disc = 1. - dot(center,center) + along*along;
-    float depth = 100.;
-    if (disc > 0.) {
-      depth = along - sqrt(disc);
-      vec3 n = rd*depth-center;
-      float lat = asin(clamp(dot(n,axis),-1.,1.));
-      vec3 belt = texture2D(globe,vec2(.5+atan(n.x,n.z)/6.28318+.07*progress,.5-lat/3.14159)).rgb;
-      float shadow = -dot(n,axis)/dot(sun,axis);
-      float ring = length(n+sun*shadow);
-      float shade = step(0.,shadow)*smoothstep(1.18,1.31,ring)*(1.-smoothstep(2.12,2.31,ring));
-      col = belt*(.024+1.28*max(0.,dot(n,sun))*(1.-.64*shade));
-      col += vec3(.41,.33,.19)*pow(1.-sqrt(disc),3.)*smoothstep(-.2,.65,dot(n,sun));
-    }
-    float t = dot(center,axis)/min(-.0001,dot(rd,axis));
-    vec3 at = t*rd-center;
-    float r = (length(at)-1.15)/1.25;
-    if (t>0. && t<depth && r>0. && r<1.) {
-      vec3 dust = texture2D(bands,vec2(.5,r)).rgb;
-      float density = smoothstep(.002,.15,dust.r)*(1.-smoothstep(.60,.615,r)*(1.-smoothstep(.63,.65,r)));
-      float shadow = smoothstep(.93,1.04,length(at-sun*min(0.,dot(at,sun))));
-      col = mix(col,dust*(.045+1.1*shadow),density*.93);
-    }
-    return col;
-  }
-`;
+const TOUCH = .885, LOCK = .965;
 
-/** The supplied Petal_RimAction has identical translation keys. Preserve the
- * clip on the model and drive the two collars from reversible scroll time. */
-export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Group) {
-  const rig = new THREE.Group();
-  const left = port, right = port.clone();
-  left.rotation.z = -Math.PI/2;
-  right.rotation.z = Math.PI/2;
-  const roll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI/3);
-  const rims = [left,right].map(side => side.getObjectByName("Petal_Rim"));
-  eachMesh(port, (mesh, mat) => {
-    mat.metalness = .38;
-    mat.roughness = .54;
-  });
-  const shell = new THREE.MeshStandardMaterial({color:0x9aa4af,metalness:.56,roughness:.48});
-  weather(shell, "collar", {}, `
-    vec2 hull = vec2(atan(vAt.z,vAt.x)*3.81972,vAt.y*3.);
-    vec2 seam = abs(fract(hull+.5)-.5);
-    float joint = 1.-smoothstep(.006,.012+fwidth(hull.y),min(seam.x,seam.y));
-    float dust = grime(vAt*6.,face);
-    diffuseColor.rgb *= (.76+.21*dust+.14*h21(floor(hull+.5)))*(1.-.55*joint);
-    roughnessFactor += .27*dust;
-    normal = rough3(normal,-.001*joint-.0007*dust);`);
-  const seal = new THREE.MeshStandardMaterial({color:0x232a34,metalness:.65,roughness:.37});
-  const beacon = new THREE.MeshStandardMaterial({emissive:0xff761b,emissiveIntensity:2});
-  for (const side of [left,right]) {
-    for (const [radius,y,h,mat] of [[.78,-.61,.12,seal],[1.02,-.96,.61,shell],[1.035,-1.22,.055,seal],[1.03,-1.13,.014,beacon],[1.04,-2.78,3.04,shell]] as const) {
-      const part = new THREE.Mesh(new THREE.CylinderGeometry(radius,radius,h,64),mat);
-      part.position.y = y;
-      side.add(part);
-    }
-    const bolts = new THREE.InstancedMesh(new THREE.CylinderGeometry(.021,.021,.035,6), seal, 36);
-    for (let i=0;i<36;i++) {
-      const angle = i*Math.PI/18;
-      bolts.setMatrixAt(i,new THREE.Matrix4().makeTranslation(.724*Math.cos(angle),-.545,.724*Math.sin(angle)));
-    }
-    side.add(bolts);
-    rig.add(side);
-  }
-  // A service gantry is bolted to the back of the left collar. Keep
-  // it outside the contact plane for the entire closing manoeuvre.
-  const deck = new THREE.Group();
-  const walk = suit?.animations.find(clip => clip.name === "MagneticWalk");
-  const mixer = suit && walk ? new THREE.AnimationMixer(suit) : undefined;
-  const visor = suit?.getObjectByName("Helmet");
-  const headPose = new THREE.Quaternion();
-  const bootShade = new THREE.Group();
-  const scale = 1.72;
-  const cycles = 4, stride = .4, travel = cycles * stride * scale;
-  if (suit && mixer && walk) {
-    mixer.clipAction(walk).play();
-    rig.add(deck);
-    deck.rotation.y = -.34;
-    type XYZ = [number,number,number];
-    const part = (size:XYZ, at:XYZ, mat:THREE.Material) => {
-      const beam = new THREE.Mesh(new THREE.BoxGeometry(...size),mat);
-      beam.position.set(...at);
-      deck.add(beam);
-    };
-    const mid = travel/2, length = travel+1.14;
-    part([length,.12,.86],[mid,-.06,0],shell);
-    for (const side of [-1,1]) {
-      part([length,.055,.06],[mid,-.024,side*.43],seal);
-      part([length,.012,.018],[mid,-.017,side*.463],beacon);
-    }
-    const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(.012,.004,.79),seal,28);
-    for (let i=0; i<slats.count; i++)
-      slats.setMatrixAt(i,new THREE.Matrix4().makeTranslation(mid+length*((i+.5)/slats.count-.5),0,0));
-    deck.add(slats);
-    // Brace the inner end back to the cylindrical hull.
-    for (const x of [.68,travel-.18]) {
-      const support = new THREE.Mesh(new THREE.BoxGeometry(.2,.26,4.2),seal);
-      support.position.set(x,-.23,2);
-      support.rotation.y = .34;
-      deck.add(support);
-    }
-    const shade = new THREE.Mesh(new THREE.PlaneGeometry(.94,.72),new THREE.ShaderMaterial({
-      transparent:true,depthWrite:false,
-      vertexShader:"varying vec2 v; void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
-      fragmentShader:"varying vec2 v; void main(){gl_FragColor=vec4(0.,0.,0.,.62*pow(max(0.,1.-dot(v,v)),2.));}",
-    }));
-    shade.rotation.x = -Math.PI/2;
-    bootShade.add(shade);
-    deck.add(bootShade);
-    suit.scale.setScalar(scale);
-    eachMesh(suit, (mesh,mat) => {
-      mesh.frustumCulled = false;
-      const surface = coated(mat,{clearcoat:.12,clearcoatRoughness:.2,anisotropy:.14});
-      mesh.material = surface;
-      mat.dispose();
-      weather(surface,"pressureSuit",{},`
-        float seam = grime(vAt*32.,face);
-        float fabric = smoothstep(.025,.24,diffuseColor.r-diffuseColor.b);
-        diffuseColor.rgb *= .92+.14*seam;
-        roughnessFactor = mix(.27,.79,fabric);
-        metalnessFactor = .35*(1.-fabric);
-        normal = rough3(normal,.00065*seam*fabric);`);
-    });
-    deck.add(suit);
-  } else if (suit) {
-    suit.visible = false;
-    rig.add(suit);
-  }
-  scene.add(rig);
-  return (p:number, aspect:number, time:number) => {
-    const align = ramp(p,.57,.76), contact = ramp(p,.71,.89), lock = ramp(p,.89,.975);
-    rig.visible = p >= .6;
-    const distance = lerp(10,3.65,ramp(p,.56,.98))/Math.min(1,aspect*1.28);
-    rig.position.set(0,-.13*distance+.12,-distance);
-    rig.rotation.set(.06,lerp(-.64,-.24,align),lerp(.26,.09,align),"ZYX");
-    const gap = lerp(1.94,.107,contact)-.093*lock;
-    left.position.x = -gap;
-    right.position.set(gap,.47*(1-align),.36*(1-align));
-    right.rotation.set(0,0,Math.PI/2+.14*(1-align));
-    right.quaternion.multiply(roll);
-    for (const rim of rims) if (rim) rim.position.y = -.094*lock;
-    beacon.emissive.setHex(lock>.96?0x52eac1:0xff761b);
-    if (rig.visible && suit && walk && mixer) {
-      const step = ramp(p,.613,.956);
-      deck.position.set(left.position.x-3.26,.79,-4.19);
-      // Match the baked stance velocity in both scroll directions. Sampling
-      // absolute time keeps jumps, reverse scrubs and re-entry deterministic.
-      if (visor) visor.quaternion.copy(headPose);
-      mixer.setTime((cycles*step+.03)*walk.duration);
-      suit.position.x = travel*step;
-      bootShade.position.set(suit.position.x+.11,.004,0);
-      if (visor) {
-        headPose.copy(visor.quaternion);
-        visor.rotateY(.18*align+.16*lock+.045*Math.sin(time*.86));
+// Dock axis is Z, contact plane at zero, station on -Z, Ranger on +Z.
+const RAIL = new Rail([
+  { p: CUT, pos: [-33,14,52], at: [0,-1,8] },
+  { p: .72, pos: [-22,9,34], at: [0,-.8,6.5] },
+  { p: .85, pos: [-14.4,4.8,17], at: [0,-.5,4] },
+  { p: .93, pos: [-11.4,3.6,12.6], at: [0,-.3,2.6] },
+  { p: 1, pos: [-27,11,33], at: [0,-1,-1] },
+]);
+
+const PLUME = {
+  vertexShader: "varying vec2 v; varying float vF; void main(){ v = uv; vec4 e = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal); vF = abs(dot(n, normalize(e.xyz))); gl_Position = projectionMatrix * e; }",
+  fragmentShader: `uniform float uGo, uT; varying vec2 v; varying float vF; void main(){
+    float flutter = .8 + .2 * sin(uT * 71. + v.y * 19.); float a = uGo * flutter * pow(clamp(1. - v.y, 0., 1.), 1.7) * smoothstep(0., .8, vF) * smoothstep(0., .05, v.y);
+    gl_FragColor = vec4(vec3(.72,.84,1.) * a * .75, 1.);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`,
+};
+
+/** Burn marks: a dark core, streaks blown outwards, and the brown edge heat leaves in paint. Multiplies what is beneath. */
+const SCORCH = {
+  vertexShader: "varying vec2 v; varying vec3 vP; void main(){ v = uv * 2. - 1.; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
+  fragmentShader: `#define OCT 3
+    ${NOISE} varying vec2 v; varying vec3 vP; void main(){
+    float seed = dot(floor(vP * .5), vec3(7., 13., 29.)), r = length(v), a = atan(v.y, v.x);
+    float streak = vn(vec2(a * 4.4 + seed, r * 1.5)) * .6 + vn(vec2(a * 11. + seed, r * 3.)) * .4, patchy = fbm(v * 5. + seed);
+    float soot = smoothstep(.95, .1, r + .62 * (streak - .5) + .3 * (patchy - .5)) * smoothstep(1., .8, r), brown = smoothstep(.0, .3, soot) * (1. - smoothstep(.3, .8, soot));
+    gl_FragColor = vec4(mix(vec3(1.), vec3(.15, .13, .12), soot * .86) * mix(vec3(1.), vec3(.93, .78, .6), brown * .6), 1.);
+  }`,
+};
+
+export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; station: THREE.Group; port: THREE.Group | null }, tier: Tier) {
+  const rig = new THREE.Group(), { lander, station } = craft, seat = new THREE.Group();
+  station.position.z = -1.12 - PORT; // its port face meets the back of the collar
+  // the Ranger hangs from its own port, so tilting it pivots about the seal
+  lander.position.set(0,-AXLE,STERN+1.3);
+  seat.add(lander);
+  rig.add(station,seat);
+
+  // ---------- burn marks beside the jets, as their own decals ----------
+  if (tier.name !== "low") {
+    rig.updateMatrixWorld(true);
+    const marks = (root: THREE.Object3D, on: RegExp, spots: [number,number,number,number,number,number][]) => {
+      const parts: THREE.BufferGeometry[] = [], back = root.matrixWorld.clone().invert(), at = new THREE.Vector3(), turn = new THREE.Euler();
+      for (const [x,y,z,yaw,roll,size] of spots) for (const id of root.getObjectsByProperty("isMesh",true) as THREE.Mesh[]) {
+        if (!on.test(id.name) && !on.test(id.parent?.name ?? "") || !/_mat$|^m\d/.test((id.material as THREE.Material).name)) continue;
+        const g = new DecalGeometry(id, at.set(x,y,z).applyMatrix4(root.matrixWorld), turn.set(0,yaw,roll,"YXZ"), new THREE.Vector3(size,size,1.5));
+        if (g.attributes.position!.count) parts.push(g.applyMatrix4(back));
       }
+      const all = parts.length ? mergeGeometries(parts) : null;
+      for (const g of parts) g.dispose();
+      if (!all) return;
+      const mesh = new THREE.Mesh(all, new THREE.ShaderMaterial({ ...SCORCH, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+        blending: THREE.CustomBlending, blendSrc: THREE.ZeroFactor, blendDst: THREE.SrcColorFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }));
+      mesh.renderOrder = 1;
+      root.add(mesh);
+    };
+    const q = Math.PI/2;
+    marks(station, /^ring_m/, [[-1.0,.45,8.3,-q,.9,1.6],[1.0,-.5,8.0,q,2.6,1.7]]);
+  }
+
+  // ---------- hulls ----------
+  const uChill = { value: 0 }, panes = new Set<THREE.Material>();
+  eachMesh(lander, (mesh, mat) => {
+    mesh.castShadow = mesh.receiveShadow = true;
+    if (mat.name !== "glass" || tier.name === "low" || panes.has(mat)) return;
+    panes.add(mat);
+    // Cabin windows: frost grows in from cold spots during the drift, then breath mists the pane and beads.
+    weather(mat, "cold-glass", { uChill }, `
+        // laid out along the pane itself, so nothing stretches
+        vec3 T = normalize(cross(vec3(.02, 1., .01), face)), B = cross(face, T); vec2 q = vec2(dot(vAt, T), dot(vAt, B));
+        float broad = fbm(q * 2.3 + 4.), fern = broad * .62 + .38 * fbm(q * vec2(21., 9.) + broad * 7.);
+        float frost = smoothstep(.70 - .20 * uChill, .80 - .16 * uChill, fern);
+        float mist = smoothstep(.40, .74, fbm(q * 1.9 + 11.) + .16 * uChill) * uChill * (1. - frost);
+        vec2 cell = q * 46., id = floor(cell), off = fract(cell) - .5 - (vec2(h21(id + 3.), h21(id + 5.)) - .5) * .5; float size = .10 + .26 * h21(id + 7.);
+        float near = smoothstep(.42, .16, max(fwidth(cell.x), fwidth(cell.y))), bead = smoothstep(size, size * .5, length(off)) * step(h21(id), .55) * mist * near;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17,.20,.23), .5 * mist * (1. - bead)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.50,.57,.63), .62 * frost);
+        roughnessFactor = mix(mix(roughnessFactor, .34, mist * (1. - bead)), .66, frost); normal = rough3(normal, .0014 * bead + .001 * frost * fern);
+        totalEmissiveRadiance += vec3(1.,.62,.32) * (.006 + .012 * mist * (1. - .6 * bead));`);
+  });
+  const full = tier.name === "high", light = `
+    float wear = vn(vAt.xy * 2.1 + vAt.z * 1.7); diffuseColor.rgb *= .84 + .26 * wear; roughnessFactor = clamp(roughnessFactor + .2 * wear - .1, .16, 1.);`;
+  eachMesh(station, (mesh) => { mesh.castShadow = mesh.receiveShadow = true; });
+
+  // ---------- ports ----------
+  const cream = new THREE.MeshStandardMaterial({ color: 0xb9ab90, metalness: .3, roughness: .5 });
+  weather(cream, full ? "collar" : "collar-light", {}, !full ? light : `
+    vec2 hull = vec2(atan(vAt.z,vAt.x)*2.54648,vAt.y*2.6), seam = abs(fract(hull+.5)-.5);
+    float joint = 1.-smoothstep(.006,.014+fwidth(hull.y),min(seam.x,seam.y)), age = grime(vAt*5.,face);
+    diffuseColor.rgb *= (.76+.26*age)*(1.-.5*joint); roughnessFactor += .24*age; normal = rough3(normal,-.0012*joint-.0007*age);`);
+  const seal = new THREE.MeshStandardMaterial({ color: 0x20242a, metalness: .6, roughness: .42 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9b9a96, metalness: .9, roughness: .34 });
+  const guide = new THREE.MeshStandardMaterial({ color: 0x120c06, emissive: 0xff8a2a, emissiveIntensity: 2.4 });
+  const rims: THREE.Object3D[] = [];
+  const bolt = new THREE.CylinderGeometry(.024,.024,.05,6);
+  const makePort = (source: THREE.Group | null, back: number, depth: number) => {
+    const side = new THREE.Group();
+    if (source) {
+      side.add(source);
+      const rim = source.getObjectByName("Petal_Rim");
+      if (rim) rims.push(rim);
+      eachMesh(source, (mesh, mat) => { mesh.castShadow = mesh.receiveShadow = true; mat.metalness = .42; mat.roughness = .5; });
     }
+    const turned: [number,number,number,number,THREE.Material][] = [
+      [.80,.80,-.56,.10,seal], [.86,.86,-.66,.10,cream], [.875,.875,-.735,.035,guide], [.86,back,-.75-depth/2,depth,cream],
+    ];
+    if (!source) turned.push([.72,.78,-.25,.5,steel]);
+    for (const [a,b,y,h,mat] of turned) {
+      const ring = new THREE.Mesh(new THREE.CylinderGeometry(a,b,h,tier.name === "low" ? 32 : 64), mat);
+      ring.position.y = y;
+      ring.castShadow = ring.receiveShadow = mat !== guide;
+      side.add(ring);
+    }
+    const bolts = new THREE.InstancedMesh(bolt, steel, 28), m = new THREE.Matrix4();
+    for (let i = 0; i < 28; i++) bolts.setMatrixAt(i, m.makeTranslation(.79*Math.cos(i*Math.PI/14),-.5,.79*Math.sin(i*Math.PI/14)));
+    side.add(bolts);
+    return side;
+  };
+  const second = craft.port?.clone() ?? null;
+  const berth = makePort(craft.port, 1.24, .45), probe = makePort(second, .56, .62);
+  berth.rotation.x = Math.PI/2;
+  probe.rotation.x = -Math.PI/2;
+  probe.rotateY(Math.PI/3); // petals of one side fall between those of the other
+  rig.add(berth);
+  seat.add(probe);
+  // braces carry the docking load from the collar into the plate round the Ranger's port
+  const brace = new THREE.CylinderGeometry(.035,.035,1,8), up = new THREE.Vector3(0,1,0);
+  for (const x of [-1,1]) for (const y of [-1,1]) {
+    const a = new THREE.Vector3(x*.6,y*.55,.75), b = new THREE.Vector3(x*.52,y*.40,1.36), rod = new THREE.Mesh(brace,steel);
+    rod.position.copy(a).lerp(b,.5);
+    rod.scale.y = a.distanceTo(b);
+    rod.quaternion.setFromUnitVectors(up,b.sub(a).normalize());
+    rod.castShadow = true;
+    seat.add(rod);
+  }
+
+  // ---------- attitude jets: short cones of cold gas ----------
+  const uT = { value: 0 }, cone = new THREE.CylinderGeometry(.34,.035,1.7,20,1,true).translate(0,.85,0);
+  cone.setAttribute("uv", new THREE.Float32BufferAttribute(Array.from({ length: cone.attributes.position!.count }, (_, i) => [0, cone.attributes.position!.getY(i)/1.7]).flat(), 2));
+  const jets = ([[-1,5.1],[1,5.1],[-1,-4.75],[1,-4.75]] as const).map(([x,z]) => {
+    const go = { value: 0 }, jet = new THREE.Mesh(cone, new THREE.ShaderMaterial({ ...PLUME, uniforms: { uGo: go, uT }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    jet.position.set(x*(z > 0 ? 1.16 : 1.86),1.38,z);
+    jet.rotation.z = -x*Math.PI/2;
+    jet.renderOrder = 14;
+    lander.add(jet);
+    return { jet, go, x, z };
+  });
+
+  // ---------- ice shaken off the seal at first contact ----------
+  const FLAKES = tier.name === "low" ? 40 : 110, r = rng(41), uAge = { value: 0 }, uPx = { value: 720 };
+  const flakes = new THREE.Points(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+    uniforms: { uAge, uPx, uT }, transparent: true, depthWrite: false,
+    vertexShader: `attribute vec4 seed; uniform float uAge, uPx, uT; varying float vA; void main(){
+      float a = seed.x * 6.28318, go = (1. - exp(-uAge * 2.2)) * (.5 + 2.6 * seed.y); vec3 d = vec3(cos(a), sin(a), (seed.z - .5) * .9);
+      vec4 e = modelViewMatrix * vec4(d * (.80 + go), 1.); float px = (.012 + .03 * seed.w * seed.w) * projectionMatrix[1][1] * uPx * .5 / -e.z;
+      // flat crystals flash as they tumble
+      vA = step(.001, uAge) * (1. - smoothstep(.55, 1., uAge)) * min(1., px * px) * (.3 + .7 * pow(abs(sin(uT * (1. + 3. * seed.z) + go * 9. + seed.w * 40.)), 6.));
+      gl_PointSize = clamp(px * 2., 1.5, 9.); gl_Position = projectionMatrix * e; }`,
+    fragmentShader: `varying float vA; void main(){ vec2 q = gl_PointCoord * 2. - 1.; float d = abs(q.x) * .8 + abs(q.y); if (d > 1.) discard; gl_FragColor = vec4(vec3(1.25,1.3,1.35), vA * smoothstep(1., .5, d));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  }));
+  flakes.geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(FLAKES*3),3));
+  flakes.geometry.setAttribute("seed", new THREE.BufferAttribute(Float32Array.from({ length: FLAKES*4 }, () => r()),4));
+  flakes.frustumCulled = false;
+  flakes.renderOrder = 15;
+  rig.add(flakes);
+
+  rig.visible = false;
+  scene.add(rig);
+
+  const at = new THREE.Vector3(), pos = new THREE.Vector3();
+  /** Sideways error still to be flown out, before contact. */
+  const error = (p: number) => 1 - clamp((p - CUT) / (TOUCH - CUT));
+  const lateral = (p: number) => { const e = error(p); return { x: 1.5*e*e*Math.cos(e*5.2), y: -.95*e*e*Math.cos(e*4.1+.5), roll: .42*(1-ramp(p,.62,.81)) }; };
+
+  return {
+    rig, lander,
+    update(p: number, cam: THREE.PerspectiveCamera, time: number, pixels: number) {
+      rig.visible = p >= CUT;
+      if (!rig.visible) return 0;
+      uT.value = time;
+      uPx.value = pixels;
+      const e = error(p), now = lateral(p), lock = ramp(p,LOCK-.03,LOCK);
+      // Closing speed falls with distance, then the soft-capture ring takes up the last of it and rings down.
+      const k = clamp((p - TOUCH) / (LOCK - TOUCH)), settle = p > TOUCH ? .085 * Math.exp(-4.6*k) * Math.cos(k*15) * (1-lock) : .085;
+      seat.position.set(now.x, now.y, 21*Math.pow(e,1.9) + settle + .014);
+      seat.rotation.set(.085*e*Math.cos(e*6) + (p > TOUCH ? .011*Math.exp(-4*k)*Math.sin(k*17)*(1-lock) : 0), -.13*e*Math.cos(e*4.4), now.roll);
+      for (const rim of rims) rim.position.y = .045*(1-ramp(p,TOUCH-.01,TOUCH+.03)) - .06*lock;
+
+      // Each jet answers the error it can push against, judged from the next moment's motion.
+      const soon = lateral(p + .004), push = (soon.x - now.x) * 60, twist = (soon.roll - now.roll) * 26;
+      for (const { jet, go, x, z } of jets) {
+        const want = -x*push + (z > 0 ? 1 : -1)*x*twist;
+        const beat = .5 + .5*Math.sin(p*240 + z*2 + x);
+        go.value = clamp(want*1.5 - .1) * smooth(beat) * (1 - ramp(p,TOUCH-.03,TOUCH-.005));
+        jet.visible = go.value > .01;
+      }
+      // the Ranger's soft collar shortens under load and swells to keep its volume
+      const press = p > TOUCH ? .16 * Math.exp(-4.6*k) * Math.abs(Math.cos(k*15)) * ramp(p,TOUCH,TOUCH+.006) + .05*lock : 0;
+      probe.scale.set(1 + press*.32, 1 - press, 1 + press*.32);
+      uChill.value = ramp(p,.62,.9);
+      uAge.value = clamp((p - TOUCH) / .1);
+      flakes.visible = uAge.value > 0 && uAge.value < 1;
+
+      // The Endurance keeps turning. The Ranger has taken up the same turn, and flies out what is left of the error.
+      rig.rotation.z = -.055*time;
+      guide.emissive.setHex(lock > .9 ? 0x46e6b4 : 0xff8a2a);
+      guide.emissiveIntensity = lock > .9 ? 2.2 : 1.1 + 1.6*Math.pow(Math.max(0,Math.sin(time*3.1)),6);
+
+      const v = RAIL.sample(p), tall = clamp((1.1-cam.aspect)/.6), back = 1 + 1.45*tall;
+      // a tall screen centres the Ranger, a wide one shares the frame with the station
+      at.set(v[3]!,v[4]!,v[5]! + 2.5*tall*ramp(p,.66,.85));
+      pos.set(v[0]!,v[1]!,v[2]!).sub(at).multiplyScalar(back).add(at);
+      cam.position.copy(pos);
+      cam.lookAt(at);
+      // the thud reaches the camera as a tremble that dies with the rebound
+      const s = shake(time,window4(p,TOUCH-.002,TOUCH+.004,TOUCH+.01,TOUCH+.045),.0035);
+      cam.rotateY(s.x); cam.rotateX(s.y); cam.rotateZ(s.roll);
+      cam.updateMatrixWorld();
+      return pos.distanceTo(at);
+    },
   };
 }
+const smooth = (x: number) => x*x*(3-2*x);
