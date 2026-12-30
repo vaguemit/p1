@@ -3,9 +3,12 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { SMOKE, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
+import { HITS, SWELL, drops, seaGrid } from "./surf";
 import { Grade, NOISE, Pointer, Rail, STARS, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, warmUp, window4 } from "./kit";
 
 const FLOOR = -0.45;
+/** Cuts: wading beside the companion, the horizon, the run back, facing the wave, and climbing over it. */
+const CUTS = [0.305, 0.505, 0.665, 0.73, 0.922] as const;
 
 const SKY = /* glsl */ `
   uniform float uT, uAlt, uStorm;
@@ -53,6 +56,9 @@ export const createWater: ActFactory = (canvas, tier) => {
     uEngine: { value: 0 },
     uWash: { value: 0 },
     tSmoke: { value: null as THREE.Texture | null },
+    uHit: { value: Array.from({ length: HITS }, () => new THREE.Vector4(0, 0, -99, 0)) },
+    uLift: { value: 0 },
+    uWet: { value: 1 },
   };
   const skyMat = new THREE.ShaderMaterial({
     uniforms: shared,
@@ -156,11 +162,12 @@ export const createWater: ActFactory = (canvas, tier) => {
       uWall: { value: new THREE.Vector4(2600, 90, 0, 0) },
     },
     vertexShader: `
-      uniform mat4 uMir; varying vec3 vW; varying vec4 vM;
-      void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vM = uMir * w; gl_Position = projectionMatrix * viewMatrix * w; }`,
+      uniform mat4 uMir; uniform float uT, uStorm; varying vec3 vW; varying vec4 vM; varying vec3 vS;
+      ${SWELL}
+      void main(){ vec4 w = modelMatrix * vec4(position, 1.); vM = uMir * w; float near = exp(-length(position.xy) * .022); vec2 s; vec3 o = swell(w.xz, uT, uStorm, s) * near; w.xyz += o; vW = w.xyz; vS = vec3(s * near, o.y); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `#define OCT 3\n${NOISE}
-      uniform float uT, uStorm, uAlt, uEngine, uWash; uniform sampler2D tSky, tMir; uniform vec4 uSrc[5]; uniform vec3 uTrail[6]; uniform vec4 uWall; uniform vec3 uSun, uProbe;
-      varying vec3 vW; varying vec4 vM;
+      uniform float uT, uStorm, uAlt, uEngine, uWash; uniform sampler2D tSky, tMir; uniform vec4 uSrc[5]; uniform vec3 uTrail[6]; uniform vec4 uWall, uHit[4]; uniform vec3 uSun, uProbe;
+      varying vec3 vW; varying vec4 vM; varying vec3 vS;
       vec3 skyR(vec3 d){ return texture2D(tSky, vec2(atan(d.x, d.z) / 6.2831853, sqrt(max(asin(clamp(d.y, .004, 1.)), 0.) / 1.5707963))).rgb; }
       // height field: wind ripples at three scales, fading out before they can alias
       float hgt(vec2 q, float lod){
@@ -184,6 +191,7 @@ export const createWater: ActFactory = (canvas, tier) => {
         float e = max(.02, lod);
         float h0 = hgt(q, lod) + rings(q);
         vec3 N = normalize(vec3(h0 - hgt(q + vec2(e, 0.), lod) - rings(q + vec2(e, 0.)), e, h0 - hgt(q + vec2(0., e), lod) - rings(q + vec2(0., e))));
+        N = normalize(N / max(N.y, .2) - vec3(vS.x, 0., vS.y)); h0 += vS.z;
         N = normalize(mix(N, vec3(0.,1.,0.), smoothstep(30., 600., dist) * .8));
         vec3 R = reflect(V, N); R.y = abs(R.y) + .003;
         float F = .02 + .98 * pow(1. - max(dot(-V, N), 0.), 5.);
@@ -223,12 +231,18 @@ export const createWater: ActFactory = (canvas, tier) => {
         // the wake: broken foam between the last places it stood, spreading and thinning with age
         if (dist < 60.) for (int i = 0; i < 5; i++) { vec2 a = uTrail[i].xy, b = uTrail[i + 1].xy - a; float s = clamp(dot(q - a, b) / max(dot(b, b), 1e-4), 0., 1.), k = mix(uTrail[i].z, uTrail[i + 1].z, s);
           float w = .30 + .75 * (1. - k); f += k * .8 * smoothstep(w, w * .25, length(q - a - b * s)) * smoothstep(.40, .66, lace + .10 * k); }
+        // a ring of froth runs out from every footfall
+        if (dist < 40.) for (int i = 0; i < 4; i++) { float age = uT - uHit[i].z; if (age < 4.) { float d = length(q - uHit[i].xy) - .2 - 1.5 * (1. - exp(-age * 1.5)); f += uHit[i].w * exp(-age * 1.2) * (smoothstep(.20, .0, abs(d)) + .5 * smoothstep(.1, -.5, d)) * smoothstep(.38, .62, lace); } }
+        // and the crests of a rough swell break
+        f += uStorm * smoothstep(.10, .24, vS.z + (lace - .5) * .16) * .8;
         f += smoothstep(.70, .80, fbm(q * vec2(.35, 1.3) + vec2(0., uT * .1)) + uStorm * .08) * .35 * smoothstep(120., 20., dist);
         float dr = length(q); f += uWash * smoothstep(.42, .7, fbm(vec2(atan(q.x, q.y) * 5., dr * .7 - uT * 5.))) * exp(-abs(dr - 5.) * .28);
         c = mix(c, vec3(.62,.66,.67) * mix(1., .6, uStorm), clamp(f, 0., 1.) * .75);
         // engine light on the surface
         float g = exp(-dot(q, q) * .045);
         c += uEngine * vec3(1.,.50,.18) * g * (.35 + F * 2.2) * (.7 + .3 * lace);
+        // the wall takes the light from the water in front of it
+        c *= 1. - .55 * uStorm * smoothstep(900., 200., uWall.x) * smoothstep(20., 200., -vW.z);
         // haze to the horizon, thicker in front of the wall
         vec3 hz = skyR(normalize(vec3(V.x, .02, V.z)));
         float fog = 1. - exp(-pow(dist * .0026, 1.35));
@@ -238,8 +252,8 @@ export const createWater: ActFactory = (canvas, tier) => {
         #include <colorspace_fragment>
       }`,
   });
-  // polar grid: dense underfoot, reaching the horizon
-  const sea = new THREE.Mesh(new THREE.CircleGeometry(6500, 96), seaMat);
+  const sea = new THREE.Mesh(seaGrid(tier), seaMat);
+  sea.frustumCulled = false;
   sea.rotation.x = -Math.PI / 2;
   scene.add(sea);
 
@@ -259,7 +273,7 @@ ${NOISE}
         ridge *= mix(1., .72, smoothstep(300., 1900., abs(s.x)));
         float h = H * ridge, v = s.y;
         float y = h * (v * .35 + .65 * smoothstep(0., 1., v));
-        float z = h * 1.25 * pow(max(1. - v, 0.), 2.1) + h * .14 * smoothstep(.72, 1., v);
+        float z = h * 1.25 * pow(max(1. - v, 0.), 2.1) + h * (.14 + .16 * smoothstep(900., 250., D)) * pow(smoothstep(.70, 1., v), 1.6);
         float bump = (fbm(vec2(s.x * .013 + v * .6, v * 3.4 - uT * .035)) - .5) * h * .13 * sin(v * 3.1416);
         float rib = (vn(vec2(s.x * .045, v * 1.6 - uT * .05)) - .5) * h * .035 * smoothstep(.1, .5, v);
         return vec3(s.x, y - 1., -D + z + bump + rib + pow(abs(s.x) * .001, 2.) * D * .28);
@@ -297,11 +311,13 @@ ${NOISE}
         float cap = smoothstep(.86 - fine * .22, .97, vH);
         float foot = smoothstep(.16, .0, vH) * smoothstep(.35, .65, fine);
         vec3 foam = mix(vec3(.38,.43,.45), vec3(.80,.78,.72), back * .9) * mix(1., .72, uStorm);
-        c = mix(c, foam, clamp(veins * .55 + cap * .9 + foot * .5, 0., .95));
+        // from far away nothing on it moves: it could be a mountain range
+        float told = smoothstep(2350., 1250., D);
+        c = mix(c, foam, clamp(veins * .55 * told + cap * mix(.35, .9, told) + foot * .5 * told, 0., .95));
         vec3 hz = skyR(normalize(vec3(V.x, .035, V.z)));
         float dist = length(vW - cameraPosition);
         float fog = 1. - exp(-dist * .00062);
-        fog = max(fog, exp(-vW.y / (H * .10 + 2.)) * .72);
+        fog = max(fog, exp(-vW.y / (H * .10 + 2.)) * .72 * smoothstep(130., 380., D));
         c = mix(c, hz, clamp(fog, 0., 1.));
         float a = 1. - smoothstep(.965, 1., vH + (fine - .5) * .10);
         gl_FragColor = vec4(c, a * uWall.z);
@@ -371,6 +387,9 @@ ${NOISE}
     `gl_FragColor = vec4(mix(vec3(.55,.60,.62), vec3(1.,.72,.45), .35) * (.55 + .75 * n), a * .5);`,
     9,
   );
+
+  const splash = drops(tier, shared);
+  scene.add(splash);
 
   // ---------- cast ----------
   const probe = new THREE.Group();
@@ -495,7 +514,7 @@ ${NOISE}
     await grade.warm(scene, cam);
     // The reflection uses the same shaders, drawn into a buffer of its own.
     renderer.clippingPlanes = clip;
-    await warmUp(renderer, scene, mirCam, { into: mirRT, skip: [dome, sea, wash, crest] });
+    await warmUp(renderer, scene, mirCam, { into: mirRT, skip: [dome, sea, wash, crest, splash] });
     renderer.clippingPlanes = open;
     onProgress(1);
   }
@@ -510,14 +529,17 @@ ${NOISE}
     { p: 0.38, pos: [-4.6, 1.25, 15.0], at: [0.1, 1.55, 1.4], fov: 33 },
     { p: 0.48, pos: [-8.2, 1.6, 13.4], at: [0.3, 1.9, 0], fov: 34 },
     { p: 0.58, pos: [-6.0, 1.15, 14.6], at: [0.6, 2.7, -4], fov: 35 },
-    { p: 0.68, pos: [-3.0, 0.95, 16.0], at: [0.5, 4.2, -12], fov: 38 },
+    { p: CUTS[2], pos: [-4.0, 0.95, 15.4], at: [0.5, 3.8, -10], fov: 38 },
+    { p: CUTS[2] + 0.0001, pos: [-8.4, 0.9, 9.2], at: [-3.4, 2.6, -20], fov: 40 },
+    { p: CUTS[3], pos: [-7.8, 0.85, 4.6], at: [-2.2, 5.6, -20], fov: 43 },
+    { p: CUTS[3] + 0.0001, pos: [-0.8, 0.9, 16.8], at: [0.2, 6.0, -18], fov: 41 },
     { p: 0.8, pos: [0.6, 0.8, 18.5], at: [0, 8.2, -24], fov: 46 },
     { p: 0.88, pos: [1.2, 0.75, 19.5], at: [0, 9.0, -24], fov: 50 },
     { p: 0.94, pos: [1.6, 7, 25], at: [0, 19, 0], fov: 46 },
     { p: 1.0, pos: [2, 150, 34], at: [0, 172, 0], fov: 40 },
   ]);
   const shift = steps([
-    [0, 0], [0.09, 0], [0.13, 0.17], [0.28, 0.17], [0.34, -0.17], [0.48, -0.17], [0.56, 0], [0.66, 0], [0.73, -0.15], [0.86, -0.15], [0.9, 0], [1, 0],
+    [0, 0], [0.09, 0], [0.13, 0.17], [CUTS[0], 0.17], [CUTS[0] + 0.0001, -0.17], [CUTS[1], -0.17], [CUTS[1] + 0.0001, 0], [CUTS[3], 0], [CUTS[3] + 0.0001, -0.15], [0.86, -0.15], [0.9, 0], [1, 0],
   ]);
 
   // ---------- acting ----------
@@ -618,7 +640,17 @@ ${NOISE}
     src[4]!.set(v2.x, v2.z, 0.55 + 1.3 * Math.sin(Math.PI * f), 0.2);
   }
 
-  let lampLevel = 0;
+  let lampLevel = 0, foot = -1, slot = 0, take = -1;
+  /** Water flies when a slab goes in or comes out, whichever way the page is scrolled. */
+  const tread = (stepsDone: number, t: number) => {
+    const n = Math.floor(clamp(stepsDone, 0, STEPS) * 2);
+    if (foot >= 0 && n !== foot && buddy.visible) {
+      const at = src[n % 2 ? 4 : 3]!;
+      shared.uHit.value[slot]!.set(at.x, at.y, t, n % 2 ? 0.55 : 1);
+      slot = (slot + 1) % HITS;
+    }
+    foot = n;
+  };
   function pose(dt: number, t: number) {
     // story clocks
     const wake = ramp(p, 0.12, 0.18);
@@ -627,16 +659,16 @@ ${NOISE}
     const go = ramp(p, 0.875, 0.915);
     const rise = clamp((p - 0.892) / 0.108);
 
-    shared.uStorm.value = ramp(p, 0.5, 0.8) * (1 - ramp(p, 0.94, 0.97));
-    shared.uAlt.value = ramp(p, 0.952, 0.985);
+    shared.uStorm.value = ramp(p, 0.5, 0.8) * (1 - ramp(p, 0.968, 0.978));
+    shared.uAlt.value = ramp(p, 0.968, 0.985);
     shared.uEngine.value = go * (0.93 + 0.07 * Math.sin(t * 41) * Math.sin(t * 27)) ;
     shared.uWash.value = go * (1 - ramp(p, 0.915, 0.95));
 
     const far = 1 - ramp(p, 0.5, 0.9);
     const w = seaMat.uniforms.uWall!.value as THREE.Vector4;
-    w.x = lerp(330, 3000, Math.pow(far, 1.15)) - ramp(p, 0.1, 0.5) * 500 * far;
+    w.x = lerp(330, 3000, Math.pow(far, 1.15)) - ramp(p, 0.1, 0.5) * 500 * far - 215 * ramp(p, 0.895, 0.968);
     w.y = lerp(168, 104, far);
-    w.z = ramp(p, 0.04, 0.1) * (1 - ramp(p, 0.945, 0.96));
+    w.z = ramp(p, 0.04, 0.1) * (1 - ramp(p, 0.968, 0.976));
     wall.visible = crest.visible = w.z > 0.001;
 
     // companion: wades past, stops with one look at the horizon, then runs for the ship
@@ -644,6 +676,7 @@ ${NOISE}
     const s2 = (STEPS - PAUSE) * ramp(p, 0.675, 0.77);
     const look = window4(p, 0.515, 0.55, 0.64, 0.67);
     walk(s1 + s2, look, -0.16 * window4(p, 0.55, 0.6, 0.63, 0.66));
+    tread(s1 + s2, t);
     const gone = clamp((s1 + s2) * STEP / LEN);
     trail.forEach((q, i) => {
       path.getPointAt(clamp(gone - (i * 1.05) / LEN), v1);
@@ -664,7 +697,9 @@ ${NOISE}
     // body: breathes, crouches, leans away from the wall, springs
     const breathe = Math.sin(t * 0.9) * 0.012 * (1 - dread * 0.7);
     const crouch = -0.17 * brace - 0.13 * window4(p, 0.872, 0.884, 0.888, 0.897);
-    const lift = rise * rise * (1.6 + 172 * rise * rise);
+    const climb = clamp((p - 0.892) / 0.066), lift = rise * rise * 1.6 + 196 * Math.pow(climb, 2.6) + 90 * ramp(p, 0.958, 1);
+    shared.uLift.value = lift;
+    shared.uWet.value = lift < 40 ? 0.5 + 0.5 * shared.uStorm.value : 0;
     const lean = sLean(brace * 0.075 - go * 0.05 + ramp(p, 0.5, 0.53) * 0.018, dt);
     const dip = sDip(crouch, dt);
     probe.position.y = lift;
@@ -706,6 +741,24 @@ ${NOISE}
   grade.reach = 0.6;
   grade.sun = shared.uSun.value;
   let W = 1, H = 1, tick = 0;
+  /** Shots that travel with what they film. */
+  function follow(portrait: number) {
+    if (take === 1) {
+      // knee-deep beside the companion, close enough for the spray to reach us
+      const k = (p - CUTS[0]) / (CUTS[1] - CUTS[0]), far = 1 + 0.55 * portrait;
+      cam.position.set(buddyPos.x + lerp(2.3, -1.4, k) * far, lerp(0.5, 0.85, k), buddyPos.z + lerp(4.3, 5.6, k) * far);
+      cam.lookAt(v1.set(buddyPos.x + 0.1, lerp(0.72, 1.0, k), buddyPos.z));
+    } else if (take === 5) {
+      // over the shoulder of the wave: the ship climbs the face and clears the crest
+      const k = clamp((p - CUTS[4]) / 0.040), y = probe.position.y;
+      cam.position.set(lerp(-15, -9, k), y + lerp(3.5, 10, k), lerp(27, 21, k) * (1 + 0.5 * portrait));
+      cam.lookAt(v1.set(lerp(3, 0, k), y + lerp(5, -1.5, k) + 30 * ramp(p, 0.968, 1), -6));
+      cam.fov = lerp(46, 52, k) + 10 * portrait;
+      cam.updateProjectionMatrix();
+    } else if (take === 3) cam.rotateY(-0.2 * portrait);
+    else return;
+    cam.updateMatrixWorld();
+  }
   function mirror() {
     // reflect the camera through y = 0 and draw only solid objects
     cam.updateMatrixWorld();
@@ -716,7 +769,7 @@ ${NOISE}
     mirMat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     mirMat.multiply(mirCam.projectionMatrix).multiply(mirCam.matrixWorldInverse);
     const vis = [dome.visible, sea.visible, wash.visible, crest.visible];
-    dome.visible = sea.visible = wash.visible = crest.visible = false;
+    dome.visible = sea.visible = wash.visible = crest.visible = splash.visible = false;
     const auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     renderer.clippingPlanes = clip;
@@ -732,6 +785,7 @@ ${NOISE}
     renderer.shadowMap.autoUpdate = auto;
     renderer.setRenderTarget(null);
     [dome.visible, sea.visible, wash.visible, crest.visible] = vis as [boolean, boolean, boolean, boolean];
+    splash.visible = true;
   }
 
   renderer.shadowMap.enabled = tier.name === "high";
@@ -753,6 +807,11 @@ ${NOISE}
       pointer.step(dt);
       shared.uT.value = t;
       pose(dt, t);
+      const next = CUTS.filter((c) => p > c).length;
+      if (next !== take) {
+        take = next;
+        grade.cut();
+      }
       const calm = 1 - ramp(p, 0.9, 0.95);
       // The wave keeps its first-edit camera: full handheld sway and ground shake.
       const d = drift(t, lerp(0.002, 0.0045, ramp(p, 0.62, 0.7)) * calm);
@@ -764,11 +823,16 @@ ${NOISE}
       // Reframe the walking pair for narrow gates, preserving the horizon.
       const portrait = clamp((1 - cam.aspect) / 0.5);
       if (portrait > 0) {
-        const follow = portrait * window4(p, 0.31, 0.385, 0.49, 0.59);
+        const follow = take === 2 ? portrait * (1 - ramp(p, 0.53, 0.59)) : 0;
         const target = v1.set(0,1.4,0).lerp(buddyPos,.38).applyMatrix4(cam.matrixWorldInverse);
         cam.translateZ(19 * follow + 7 * portrait * window4(p, 0.08, 0.16, 0.31, 0.385));
         cam.rotateY(-Math.atan2(target.x, Math.max(1, -target.z)) * follow * .93);
         cam.fov += 10 * portrait * window4(p, 0.08, 0.16, 0.51, 0.66);
+      }
+      follow(portrait);
+      if (take === 1 || take === 5) {
+        cam.rotateY(d.x * 1.6);
+        cam.rotateX(d.y * 1.6);
       }
       // engines at full: the lens opens and the ground shakes, then both let go as it climbs
       const blast = window4(p, 0.878, 0.905, 0.92, 0.965), s = shake(t, blast, 0.006);
@@ -776,12 +840,12 @@ ${NOISE}
       cam.rotateX(s.y);
       punch(cam, 3 * window4(p, 0.885, 0.905, 0.915, 0.95), s.roll);
       cam.updateMatrixWorld();
-      offset(cam, W, H, shift(p) - (cam.aspect > 1.1 ? -.045 * window4(p,.32,.37,.48,.52) : 0));
+      offset(cam, W, H, shift(p));
       grade.haze(0, cam, hot.set(0, probe.position.y - 0.6, -3.9), [3.0, shared.uEngine.value * 1.6]);
       grade.haze(1, cam, hot.set(0, probe.position.y - 0.6, 2.4), [3.0, shared.uEngine.value * 1.6]);
       grade.shine(cam, shared.uSun.value, 0.02 * (1 - shared.uStorm.value), 0.02 * (1 - shared.uStorm.value));
       sea.position.set(cam.position.x, 0, cam.position.z);
-      sea.visible = p < 0.965;
+      sea.visible = p < 0.974;
 
       if (sea.visible && tick++ % 3 === 0) {
         const tm = renderer.toneMapping;
@@ -793,8 +857,8 @@ ${NOISE}
       if (sea.visible) mirror();
 
       const g = grade.u;
-      const white = (1 - ramp(p, 0, 0.075)) * 0.68 + window4(p, 0.93, 0.95, 0.955, 0.972);
-      const black = ramp(p, 0.97, 1) * 0.55;
+      const white = (1 - ramp(p, 0, 0.075)) * 0.68 + window4(p, 0.961, 0.970, 0.973, 0.984);
+      const black = ramp(p, 0.975, 1) * 0.55;
       (g.uFadeColor!.value as THREE.Color).setRGB(0.42 * (1 - black), 0.47 * (1 - black), 0.5 * (1 - black));
       g.uFade!.value = clamp(Math.max(white, black));
       g.uExposure!.value = 1.02 - shared.uStorm.value * 0.1;
@@ -803,11 +867,12 @@ ${NOISE}
       g.uSat!.value = 0.96 - shared.uStorm.value * 0.14;
       (g.uLift!.value as THREE.Color).setRGB(0.002, 0.006, 0.009);
       g.uFocus!.value = cam.position.distanceTo(v1.set(0, 1.7 + probe.position.y, 2.5));
-      const track = window4(p, 0.27, 0.34, 0.48, 0.54);
+      // held on the companion, then pulled slowly to what stands on the horizon
+      const track = take === 1 ? 1 : take === 2 ? 1 - ramp(p, 0.53, 0.6) : 0;
       const depth = -v1.copy(buddyPos).applyMatrix4(cam.matrixWorldInverse).z;
       g.uFocus!.value = lerp(g.uFocus!.value, Math.max(depth, 1), track);
       g.uGrain!.value = 0.006;
-      g.uAperture!.value = 0.35 * window4(p, 0.15, 0.24, 0.5, 0.58);
+      g.uAperture!.value = take === 1 ? 0.55 : 0.35 * window4(p, 0.15, 0.24, 0.5, 0.6);
       grade.render(scene, cam, t);
     },
     dispose() {
