@@ -15,7 +15,7 @@ One website, three acts, driven by scroll. Each act carries part of your resume.
 | Act | Scene | Your content | State today |
 |---|---|---|---|
 | 1. Earth | Cornfield chase, then the farmhouse, then lift-off | Name, degree, Codeforces | Zoom page exists. No truck, no house |
-| 2. Water planet | Shallow sea, **the probe**, robot companion, giant wave | AegisPath, GhostDesk, Sentinel, AlgoAtlas | Nothing built |
+| 2. Water planet | Shallow sea, **the probe**, robot companion, giant wave | AegisPath, Sentinel, AlgoAtlas | Nothing built |
 | 3a. Black hole | Your live simulation, plus a ring station | BlackHole engine | Simulation finished. No station |
 | 3b. Tesseract | Light corridor, then the room behind the bookshelf | Skills, experience, contact | Viewer works, but the model cannot be published |
 
@@ -87,8 +87,8 @@ I will model the probe by hand rather than generate it. Image-to-3D tools give s
 |---|---|---|---|
 | 0-10% | Out of cloud onto flat, still water. Something on the horizon looks like mountains | Relief | Act title |
 | 10-30% | Slow push to the probe. Lamp wakes, dish lifts | Curiosity | AegisPath |
-| 30-50% | Companion wades past. Ripples meet the legs | Warmth | GhostDesk |
-| 50-70% | Dish turns to the horizon and stops. The mountains are moving | Dread | Sentinel |
+| 30-50% | Companion wades past. Ripples meet the legs | Warmth | Sentinel |
+| 50-70% | Dish turns to the horizon and stops. The mountains are moving | Dread | None |
 | 70-88% | The wave fills the frame. Probe leans, legs brace | Awe | AlgoAtlas |
 | 88-100% | Engines light the water amber. Straight up through cloud to stars | Release | Transition |
 
@@ -180,6 +180,6 @@ These are targets, not measurements.
 ## 10. Content to confirm
 
 - The two resumes disagree. One lists Sentinel as "Mar 2026 - Present", the newer one as "Mar - May 2026". I will use the newer one.
-- The GhostDesk entry and the Developer Club role appear only in the older resume. I plan to keep both.
+- The Developer Club role appears only in the older resume. I plan to keep it.
 - The newer resume has a misplaced date beside the Kamnath internship. Worth fixing before we link the PDF.
 - Your phone number would be public. I suggest email and LinkedIn on the page, with the number only in the PDF, or nowhere.
