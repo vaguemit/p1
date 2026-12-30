@@ -8,14 +8,16 @@ The slider moves within the active scene. Use the chapter controls to change sce
 
 | Shot | Query string | Check |
 | --- | --- | --- |
-| Farmhouse | ?act=home&p=0 | Title, pickup and front porch at sunrise |
-| Cornfield | ?act=earth&p=0.45 | Continuous 3D field from the first frame. No cornfield photo request |
-| Launch | ?act=launch&p=0.36 | Exhaust at the nozzles and rolling ground smoke |
-| Endurance | ?act=orbit&p=0.55 | Lit ring spinning above the horizon |
-| Wormhole | ?act=wormhole&p=0.54 | Star deflection and dispersion near the rim |
-| Water | ?act=water&p=0.39 | TARS and the original lander. Inspect the incoming wave at p=0.79 |
-| Ice | ?act=ice&p=0.365 | Original three-foot lander and ice fragments |
-| Black hole | ?act=blackhole&p=0.32 | Unchanged simulation with supplied Endurance on medium and high tiers |
+| The farm | ?act=home&p=0 | Title, weathered pickup, porch and tall grass at sunrise |
+| The chase | ?act=earth&p=0.33 | Drone low over the truck. The truck turns right into the corn after p=0.5 |
+| The chase, from above | ?act=earth&p=0.76 | Drone and truck cutting a lane through the field |
+| Liftoff | ?act=launch&p=0.2 | Engines, sparks and clamps. p=0.5 looks down the rocket, p=0.66 is above the cloud |
+| Docking | ?act=orbit&p=0.8 | The supplied Ranger closes on the supplied Endurance and locks |
+| Saturn | ?act=saturn&p=0.2 | Saturn alone, then the Endurance as a small point in front of it |
+| Wormhole | ?act=wormhole&p=0.54 | Star deflection, and the Endurance crossing the mouth |
+| Ocean world | ?act=water&p=0.42 | Beside the companion as it wades. The wave is at p=0.86, the climb at p=0.955 |
+| Ice world | ?act=ice&p=0.365 | Skid breaking the ice. Frost on the hull at p=0.785 |
+| Black hole | ?act=blackhole&p=0.32 | Unchanged simulation with the supplied Endurance on medium and high tiers |
 | Tesseract | ?act=tesseract&p=0.1 | Light corridor |
 | Room | ?act=tesseract&p=0.77 | Project links at the bookcase |
 
@@ -28,15 +30,22 @@ npm install --prefix "$env:TEMP/mitqa" playwright-core@1.66.1 gltf-validator@2.0
 $env:NODE_PATH="$env:TEMP/mitqa/node_modules"
 node qa/journey.cjs http://127.0.0.1:3215/
 node qa/frames.cjs http://127.0.0.1:3215/ mid
+node qa/access.cjs http://127.0.0.1:3215/
+$env:QA_URL="http://127.0.0.1:3215/"
+node qa/loading.cjs 3
+node qa/movement.cjs --mid
+node qa/sound.cjs
+node qa/music.cjs
+node qa/recover.cjs
 ```
 
-Khronos glTF Validator checks all seven local files. The Blender exporter now writes tangents for the farmhouse, TARS and ice. The validator rejects any new warnings in the local files. Playwright checks the ten chapter buttons, local model names, browser errors, contact and reduced motion. Inspect the rendered images as well. Structural validation alone cannot detect foot sliding, texture seams or clipping. For release, use Chrome Performance traces on physical devices and a Spector.js frame capture to investigate expensive draws.
+Khronos glTF Validator checks the ten model files the scenes load. The Blender exporter now writes tangents for the farmhouse, TARS and ice. The validator rejects any new warnings in the local files. Playwright checks the ten chapter buttons, local model names, browser errors, contact and reduced motion. Inspect the rendered images as well. Structural validation alone cannot detect foot sliding, texture seams or clipping. For release, use Chrome Performance traces on physical devices and a Spector.js frame capture to investigate expensive draws.
 
 The visual sweep advances through 60 successive scroll positions in each chapter. It compares the canvas at each step to the prior frame, measures brightness and color changes, and saves eight representative views per chapter. The black hole retains its own clock. The debug build counts its render submissions separately from animation callbacks. A large change can be a deliberate turn or fade. The separate timing check samples 120 browser frame intervals per chapter after 90 warm-up frames at the entry position in low-tier Chrome at 960 × 540. It does not measure every camera position or guarantee 60 FPS at full screen.
 
 ## Asset handling
 
-The supplied GLBs stay in the ignored public/models/local folder. Keep this preview local until model permissions and credits are resolved. The archived proposal below describes different candidate assets. Its licence labels do not establish the rights for the supplied files.
+The supplied models in public/models/local are committed at the owner's request. Their permissions and credits are not resolved. See README.md. The archived proposal below describes different candidate assets. Its licence labels do not establish the rights for the supplied files.
 
 ---
 

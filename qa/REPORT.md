@@ -1,0 +1,101 @@
+# Cinematic upgrade report, 30 December 2026
+
+Branch `cinematic-updates`. Work started from the tag `checkpoint-before-upgrade`. "Before" below means commit 03ca0e8, which already had the supplied Ranger, Endurance and Saturn, the docking and the weathered truck. [Before and after pictures](review/before-after.jpg), high tier on the RTX 3050 Ti.
+
+**How to read the numbers.** i7-12650H, Windows 11, headless Chrome, production build. Intel UHD at the mid tier and RTX 3050 Ti at the high tier, both at a fixed 1920 × 1080 with no resolution scaling. The chip behind each test setting was confirmed by asking the browser. The figures are the time between animation frames, so 60 is the screen's ceiling. Other programs were open, and Intel results moved by roughly 10 fps between runs of the same shot.
+
+## What was built (implemented and tested)
+
+| Chapter | Changes |
+| --- | --- |
+| The farm | Tall grass and crop by the house, weathered white pickup |
+| The chase | Eight camera angles, working suspension, right turn into the corn, trail cut through the field |
+| Liftoff | Engine close-up with sparks, view down the rocket, passage through the cloud deck |
+| Docking | Rocket stage releases the supplied Ranger, which docks with the supplied Endurance |
+| Saturn | Its own chapter: Saturn alone, then the Endurance as a small point |
+| Wormhole | Endurance crosses the mouth |
+| Ocean world | Four-wave swell, camera wading beside the companion, footfall splashes, climb over the wave |
+| Ice world | Skid breaking the ice, frost shedding from the hull, finer snow sparkle |
+| All | Outgoing picture held until the next scene is ready, loading in the direction of travel, live sound, recovery from a lost graphics context, text that fits a phone on its side |
+
+**Preserved.** No file was deleted. The black hole engine and renderer, the Tesseract and bedroom, their model and the music have no changes since the checkpoint. Profile text changed only to remove GhostDesk, as asked. Earlier astronaut, probe and Saturn files remain in the project. The lens blur, which the Tesseract also uses, now ignores broken pixels.
+
+**Physics.** Suspension, swell, splashes, chips and docking contact are simulated as functions of scroll, so they run backwards too. They are not a general physics engine. **Baked:** smoke, cloth and fractured ice from Blender. **Approximated:** shadows, ambient occlusion, bounce light, water reflections, wormhole bending on the ship.
+
+**Sound.** Leaves, engine, drone, ignition, hull, thrusters, water, ice and room tone are synthesised in the browser. In vacuum only sound carried by metal is heard. Peaks stay at 0.30 to 0.64 of full scale. Checked by measurement, not by ear.
+
+## Frame rate at 1920 × 1080
+
+Old and new builds measured alternately, two rounds of 300 frames, Intel UHD, mid tier:
+
+| Shot | Before | After |
+| --- | ---: | ---: |
+| The farm 0.02 | 53.9, 53.6 | 60.0, 60.0 |
+| Liftoff 0.6 | 60.0, 60.0 | 58.8, 59.4 |
+| Ocean 0.4 | 48.0, 47.0 | 59.8, 60.0 |
+| Ocean 0.8 | 48.8, 48.5 | 60.0, 59.6 |
+| Ice 0.1 | 48.7, 48.9 | 60.0, 60.0 |
+| Ice 0.5 | 43.3, 43.3 | 60.0, 60.0 |
+
+One pass of 600 frames per shot over the new build, Intel UHD, mid tier. This was a slower run than the one above:
+
+| Shot | fps | p95 ms | p99 ms | Worst ms |
+| --- | ---: | ---: | ---: | ---: |
+| The farm 0.02 / 0.4 | 56.1 / 60.0 | 33.1 / 16.9 | 33.4 / 16.9 | 34 / 17 |
+| The chase 0.05 / 0.3 | 47.6 / 55.7 | 33.5 / 33.3 | 34.1 / 33.5 | 50 / 34 |
+| The chase 0.6 / 0.75 | 54.6 / 49.1 | 33.3 / 33.4 | 33.5 / 33.7 | 34 / 34 |
+| Liftoff 0.2 / 0.6 | 46.8 / 60.0 | 33.3 / 16.9 | 33.5 / 17.0 | 34 / 17 |
+| Docking 0.2 / 0.8 | 53.7 / 60.0 | 16.8 / 16.8 | 17.0 / 17.0 | 1200 / 19 |
+| Saturn 0.2 | 60.0 | 16.9 | 17.4 | 18 |
+| Wormhole 0.5 | 56.8 | 16.9 | 17.0 | 583 |
+| Ocean 0.4 / 0.8 / 0.95 | 51.3 / 53.5 / 60.0 | 33.5 / 33.4 / 16.9 | 33.8 / 33.8 / 17.0 | 34 / 34 / 17 |
+| Ice 0.36 / 0.6 | 47.8 / 49.6 | 33.5 / 33.5 | 33.7 / 33.8 | 34 / 34 |
+
+The two long stalls (1200 and 583 ms) were single frames. They came while system memory was nearly full, which is the likely cause but was not proven.
+
+RTX 3050 Ti, high tier, 600 frames: 60.0 fps, p95 16.8 ms and p99 16.9 ms in 13 shots across nine chapters. Black hole 59.6 fps, worst frame 83 ms. The black hole's own renderer, which was not to be changed, ran at 46 to 53 fps on Intel in an earlier run.
+
+Other sizes, six shots each, 240 frames, all 60 fps with p95 near 17 ms: 2560 × 1440 high on RTX; 1366 × 768, 1280 × 720 and 768 × 1024 mid on Intel; 390 × 844 and 360 × 800 low on Intel. JavaScript memory was 14 to 59 MB. Graphics memory was not measured.
+
+**Where the time goes on Intel.** In the ice close-up a frame costs about 21 ms, of which drawing the scene takes 12 and resolving the multisampled picture 3.4. I found no further saving there that keeps the multisampling and resolution, which were not to be reduced. Visitors get automatic resolution scaling, which the fixed test mode turns off.
+
+## Loading on Intel, 1920 × 1080
+
+Three cold starts in separate browsers with empty caches. Median 2.82 s to interactive (2.15 to 2.98) and 2.46 s to the first live picture. Before the upgrade it was 2.85 s, so **the first load is not measurably faster**. The still opening picture appears at 0.3 to 0.7 s. A repeat visit took 1.58 s.
+
+| Chapter change | First visit, ms | Second visit, ms |
+| --- | ---: | ---: |
+| Farm to chase | 950 | 250 |
+| Chase to liftoff | 2099 | 150 |
+| Liftoff to docking | 1283 | 350 |
+| Docking to Saturn | 549 | 266 |
+| Saturn to wormhole | 933 | 233 |
+| Wormhole to ocean | 1016 | 100 |
+| Ocean to ice | 816 | 166 |
+| Ice to black hole | 2166 | 1616 |
+| Black hole to Tesseract | 200 | 167 |
+
+The previous picture stays up during these, so there is no black screen. The longest blocking tasks were 144, 116 and 108 ms.
+
+## Targets
+
+| Target | Result |
+| --- | --- |
+| 60 fps on RTX 3050 Ti | Met, apart from a dropped frame or more in the black hole |
+| Steady 60 fps on Intel at 1080p | Partly met. Heaviest shots 47 to 56 in the slower run |
+| p95 16.7 ms, p99 under 20 ms | Met on RTX. On Intel only in shots that hold 60 |
+| First view under 2 s | Not met, 2.8 s |
+| First chapter change under 1 s | Met in five of nine |
+| Repeat change under 500 ms | Met except ice to black hole, held back by the protected engine's warm-up |
+| Tasks under 50 ms | Not met |
+
+## Checks run on this build
+
+Passed: type check; ESLint with no errors (five style warnings); model validation, ten files, no errors or warnings; all chapters, contact and reduced motion; keyboard, project links, rotation, context loss and résumé page; ten music loops, mute and resume; sound levels in every chapter; context recovery. A 660-frame sweep found no black, stuck or repeated frames and no page errors. Its flagged jumps are camera cuts, cloud crossings and fast turns in the room. Eight of the nine chapter changes were filmed in both directions, before the sound and layout work.
+
+## Not verified or incomplete
+
+- No real phone, tablet, Safari or Firefox was tested. Phone results are Chrome emulation on a laptop. The owner confirmed that the preview opens on their phone.
+- 1080p was judged on one laptop. No long thermal or battery test.
+- Not added: live fluid or smoke simulation, ray tracing, compressed KTX2 textures.
+- **Rights to the supplied models are not verified, and the repository is public.** The Tesseract model has no public licence. The Endurance is a paid model whose artist has not allowed downloads. See README.md.

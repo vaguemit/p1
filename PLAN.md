@@ -1,5 +1,24 @@
 # Interstellar portfolio: build plan
 
+> ## Checklist, cinematic upgrade, 30 December 2026
+>
+> - [x] Checkpoint before the work: tag `checkpoint-before-upgrade`
+> - [x] Speed: packed picture buffer, one shared noise table, hidden geometry skipped
+> - [x] Farm and chase: growing farmyard, eight angles, real suspension
+> - [x] Launch: engine, shoulder and cloud shots
+> - [x] Docking, Saturn and wormhole with the supplied Ranger, Endurance and Saturn
+> - [x] Ocean and ice: swell, footfall splashes, climb over the wave, breaking ice
+> - [x] Transitions filmed forwards and backwards at eight of the nine chapter changes
+> - [x] Live sound for every place, and recovery from a lost graphics context
+> - [x] Text fits every tested size, still pictures regenerated
+> - [ ] First view under 2 s (about 2.8 s on Intel)
+> - [ ] Every first chapter change under 1 s (four of nine take 1.0 to 2.2 s)
+> - [ ] A steady 60 fps on Intel in every shot (the heaviest run at 47 to 56)
+> - [ ] Test on real phones and Safari
+> - [ ] Permission or purchase for the supplied models
+>
+> Details: [qa/REPORT.md](qa/REPORT.md)
+
 > **Status, 29 Dec 2026: built and running locally.** All acts, the résumé page, sound, the phone layout and the no-motion version work.
 >
 > **Changed from this plan:** Act 3b uses the existing Tesseract model, with Murph's room and the three points from the Antigravity viewer, linked by one camera path. No separate study room was made. Where the text below describes an original corridor or study, it no longer applies.

@@ -1,5 +1,7 @@
 # Native rendering and chase verification
 
+> The latest measurements are in [REPORT.md](REPORT.md).
+
 > 30 December: the astronaut walk and the extracted-map Saturn were replaced. For the current docking shot and Saturn model, see [the cinematic notes](CINEMATIC.md#docking-and-saturn-30-december).
 
 The new [chase](review/native/earth0.76.jpg) turns left through live instanced plants from 54% of Cornfield. The signed distance along a 30 m bend controls the pickup, its shadow, camera, crushed stems, wheel marks, chaff, exhaust and dust. The [docking walk](review/native/walk.jpg) uses the orange suit from 01- ASTRONAUT. The nine source meshes had UVs but no texture binding, skeleton or animation. The offline importer attaches the loose JPEG, simplifies geometry and binds 81,878 vertices to a 17-joint skeleton with blended skin weights. The exported MagneticWalk clip drives the hips, knees, ankles, toes, torso, helmet and arms.
