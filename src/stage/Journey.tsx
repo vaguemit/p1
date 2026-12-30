@@ -55,6 +55,9 @@ const sm = (x: number, a: number, b: number) => {
 const offsets = ACTS.map((_, i) => ACTS.slice(0, i).reduce((sum, act) => sum + act.vh, 0));
 
 export function Journey() {
+  /** Times the driver took the graphics context away, and the rebuild that followed. */
+  const losses = useRef(0);
+  const [rebuild, setRebuild] = useState(0);
   const [mode, setMode] = useState<"boot" | "live" | "still">("boot");
   const [act, setAct] = useState<ActId | null>(null);
   const panel = useRef<HTMLDialogElement>(null);
@@ -340,7 +343,13 @@ export function Journey() {
     host.current.appendChild(canvas);
     const size = () => inst?.resize(innerWidth * scale.current, innerHeight * scale.current);
     const show = (f: number) => bar.current?.style.setProperty("--f", String(f));
-    const lost = () => { if (!dead) setMode("still"); };
+    // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; give up only if it keeps happening.
+    const lost = () => {
+      if (dead) return;
+      ready.current = false;
+      if (losses.current++ < 3) setRebuild((n) => n + 1);
+      else setMode("still");
+    };
     canvas.addEventListener("webglcontextlost", lost);
     show(0.05);
     (async () => {
@@ -366,8 +375,11 @@ export function Journey() {
       ready.current = true;
       show(1);
     })().catch((e) => {
+      if (dead) return;
+      // a scene that was still loading when its context went is reported by the event above
+      if (canvas.getContext("webgl2")?.isContextLost()) return lost();
       console.error(e); // eslint-disable-line no-console
-      if (!dead) setMode("still");
+      setMode("still");
     });
     addEventListener("resize", size);
     return () => {
@@ -379,7 +391,7 @@ export function Journey() {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.remove();
     };
-  }, [act]);
+  }, [act, rebuild]);
 
   useEffect(() => () => score.current?.stop(), []);
   const toggleSound = async () => {
