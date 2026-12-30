@@ -12,3 +12,4 @@ blender/*.blend1
 
 # supplied 3D files: not ours to publish
 public/models/local/
+__pycache__/
