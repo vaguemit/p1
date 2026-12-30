@@ -28,7 +28,7 @@ export function weather(mat: THREE.MeshStandardMaterial, name: string, uniforms:
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\n#define OCT 3\nvarying vec3 vAt, vWorld; ${names}\n${noiseTable.on ? mapped(NOISE) : NOISE}${BLACKBODY}
         // the same pattern laid on from the side each face points to
-        float grime(vec3 p, vec3 n){ vec3 k = abs(n); k = k * k * k; k /= k.x + k.y + k.z; return fbm(p.zy) * k.x + fbm(p.xz) * k.y + fbm(p.xy) * k.z; }
+        float grime(vec3 p, vec3 n){ vec3 k = abs(n); k = k * k * k; k /= k.x + k.y + k.z; return (k.x > .004 ? fbm(p.zy) * k.x : 0.) + (k.y > .004 ? fbm(p.xz) * k.y : 0.) + (k.z > .004 ? fbm(p.xy) * k.z : 0.); }
         // tilt a normal by the slope of a height given in metres
         vec3 rough3(vec3 n, float h){ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), a = cross(dy, n), b = cross(n, dx); float d = dot(dx, a); if (abs(d) < 1e-9) return n; return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b)); }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
