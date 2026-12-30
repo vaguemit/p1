@@ -847,9 +847,10 @@ ${NOISE}
       grade.haze(1, cam, hot.set(0, probe.position.y - 0.6, 2.4), [3.0, shared.uEngine.value * 1.6]);
       grade.shine(cam, shared.uSun.value, 0.02 * (1 - shared.uStorm.value), 0.02 * (1 - shared.uStorm.value));
       sea.position.set(cam.position.x, 0, cam.position.z);
-      sea.visible = p < 0.974;
+      // from here the wave fills the frame and hides all of the sea behind and below it
+      sea.visible = p < 0.942;
 
-      if (sea.visible && tick++ % 3 === 0) {
+      if (p < 0.974 && tick++ % 3 === 0) {
         const tm = renderer.toneMapping;
         renderer.toneMapping = THREE.NoToneMapping;
         renderer.setRenderTarget(skyRT);
