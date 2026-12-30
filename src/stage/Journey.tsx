@@ -60,6 +60,7 @@ export function Journey() {
   const [sound, setSound] = useState(false);
   const tier = useRef<Tier | null>(null);
   const host = useRef<HTMLDivElement>(null);
+  const opening = useRef<HTMLPictureElement>(null);
   const curtain = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const beatEls = useRef<(HTMLElement | null)[]>([]);
@@ -229,6 +230,11 @@ export function Journey() {
         }
       }
       const p = progress.current;
+      const poster = opening.current;
+      if (poster && !poster.hidden && (cover === 0 || want !== "home" || raw > .035)) {
+        poster.hidden = true;
+      }
+      const preview = poster && !poster.hidden;
       if (scrub.current) scrub.current.value = String(raw);
       if (curtain.current) put(curtain.current, "opacity", String(cover * cover * (3 - 2 * cover)));
       if (ready.current && live.current) {
@@ -241,7 +247,7 @@ export function Journey() {
         if (!el) return;
         const on = b.act === actRef.current && ready.current;
         const a = on ? sm(p, b.t[0], b.t[1]) : 0, z = on ? sm(p, b.t[2], b.t[3]) : 1;
-        const o = a * (1 - z) * (1 - cover);
+        const o = preview && n === 0 ? 1 : a * (1 - z) * (1 - cover);
         // Rasterize the large rating and its gradient while the field loads.
         // Keep the layer available for reverse scrubbing, with no hidden tab stops.
         const fieldCopy = b.act === "earth" && actRef.current === "earth";
@@ -250,7 +256,7 @@ export function Journey() {
         const prime = fieldCopy && !ready.current && cover === 1;
         put(el, "opacity", prime ? ".006" : hidden ? "0" : o.toFixed(3));
         put(el, "visibility", hidden && !fieldCopy ? "hidden" : "visible");
-        put(el, "--y", `${((1 - a) * 26 - z * 26).toFixed(1)}px`);
+        put(el, "--y", preview && n === 0 ? "0px" : `${((1 - a) * 26 - z * 26).toFixed(1)}px`);
       });
       const pins = ready.current ? live.current?.pins?.() : undefined;
       pinEls.current.forEach((el, n) => {
@@ -391,7 +397,14 @@ export function Journey() {
         {mode === "live" && act === "blackhole" && tier.current && (
           <BlackHoleAct progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
         )}
-        <div ref={curtain} className="curtain"><div ref={bar} className="load" /></div>
+        <div ref={curtain} className="curtain">
+          <picture ref={opening} className="opening">
+            <source media="(orientation: portrait)" srcSet="/img/opening-portrait.jpg" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/img/opening.jpg" alt="" decoding="async" />
+          </picture>
+          <div ref={bar} className="load" />
+        </div>
       </div>
       {shortcuts}
       <select className="chapter-menu" ref={selector} aria-label="Chapters" onChange={e => {
@@ -438,8 +451,16 @@ function Still() {
         const first = BEATS.findIndex((x) => x.act === b.act) === n;
         return (
           <section key={n} className={first ? "lead-in" : ""}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {first && <img src={`/img/still-${["home","launch","orbit","wormhole"].includes(b.act) ? "earth" : b.act}.jpg`} alt="" loading={n ? "lazy" : "eager"} />}
+            {first && (b.act === "home" ? (
+              <picture>
+                <source media="(orientation: portrait)" srcSet="/img/opening-portrait.jpg" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/img/opening.jpg" alt="" />
+              </picture>
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/img/still-${b.act}.jpg`} alt="" loading="lazy" />
+            ))}
             <div className="copy">{b.body}</div>
           </section>
         );
