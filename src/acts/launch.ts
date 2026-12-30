@@ -1,43 +1,17 @@
 /** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { ActFactory } from "@/stage/types";
+import { assembly } from "./parts";
+import { AXLE, STERN, loadRanger } from "./ranger";
 import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, disposeAll, ramp, rng, window4 } from "./kit";
 import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weather } from "./effects";
 
 const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, red = 0x724735;
 
-// One draw per moving assembly. Shapes use metres and elevations above the nozzle exit.
-function assembly() {
-  const parts: THREE.BufferGeometry[] = [];
-  function part(g: THREE.BufferGeometry, tint: number, ...[x,y,z]: [number,number,number]) {
-    const c = new THREE.Color(tint);
-    const colors = new THREE.BufferAttribute(new Float32Array(g.getAttribute("position").count * 3), 3);
-    for (let i = 0; i < colors.count; ++i) colors.setXYZ(i, c.r, c.g, c.b);
-    parts.push(g.translate(x,y,z).setAttribute("color", colors));
-  }
-  function box(...[x,y,z,w,h,d,color,angle=0]: [number,number,number,number,number,number,number,number?]) {
-    part(new THREE.BoxGeometry(w,h,d).rotateZ(angle), color, x,y,z);
-  }
-  function tube(...[x,y,z,r,h,color,top=r]: [number,number,number,number,number,number,number?]) {
-    part(new THREE.CylinderGeometry(top,r,h,r>1.2?40:12),color,x,y+h*.5,z);
-  }
-  function build() {
-    const mesh = new THREE.Mesh(mergeGeometries(parts), new THREE.MeshStandardMaterial({
-      vertexColors: true, roughness: .54, metalness: .14,
-    }));
-    parts.forEach(g => g.dispose());
-    parts.length = 0;
-    mesh.castShadow = mesh.receiveShadow = true;
-    return mesh;
-  }
-  return { part, box, tube, build };
-}
-
 function vehicle() {
   const { tube, part, build } = assembly();
-  // Continuous load path, flared thrust skirt and a stepped crew adapter.
+  // Continuous load path, flared thrust skirt and the adapter that carries the Ranger.
   tube(0,2,0,4.45,2.7,iron,4.15);
   tube(0,4.7,0,4.15,22.1,chalk);
   tube(0,26.8,0,4.15,3.5,dark);
@@ -45,17 +19,11 @@ function vehicle() {
   tube(0,45,0,4.15,4.6,chalk,2.82);
   tube(0,49.6,0,2.82,1.25,dark);
   tube(0,50.85,0,2.82,7.6,chalk);
-  tube(0,58.45,0,2.82,2.9,0xcfcbc4,2.19);
-  tube(0,61.35,0,2.19,2.8,steel);
-  tube(0,64.15,0,2.19,.52,dark);
-  tube(0,64.67,0,2.19,3.73,chalk,.64);
-  tube(0,68.4,0,.64,.4,iron,.5);
-  tube(0,71.3,0,.42,3.34,chalk,.36);
-  tube(0,74.64,0,.36,1.4,steel,.034);
+  tube(0,58.45,0,2.82,2.6,0xcfcbc4,1.95);
+  tube(0,61.05,0,1.95,.24,dark);
   for (let i=0;i<4;i++) {
     const angle=i*Math.PI/2;
-    // Narrow escape-tower struts, wiring raceways, optical roll markings.
-    part(new THREE.BoxGeometry(.08,2.55,.08).rotateX(-.086).translate(0,0,.43).rotateY(angle),iron,0,70.05,0);
+    // Wiring raceways and optical roll markings.
     part(new THREE.BoxGeometry(.18,39,.13).translate(0,0,4.17).rotateY(angle+.68),steel,0,24.6,0);
     for (const [y,h,w] of [[4.7,8.3,.58],[23.7,3.1,.44],[40.9,4.1,.74]] as const) {
       part(new THREE.CylinderGeometry(4.176,4.176,h,10,1,true,angle-w*.5,w),dark,0,y+h*.5,0);
@@ -372,7 +340,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   let p=0;
   return {
     async load(report){
-      const smoke = loadSmoke();
+      const smoke = loadSmoke(), crew = loadRanger(tier);
       grade.preparePost(cam);
       // Light from the sky and the sunlit apron, for the metal to reflect.
       const around=new THREE.Scene(), ball=new THREE.Mesh(new THREE.SphereGeometry(20,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,toneMapped:false,
@@ -380,6 +348,12 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         fragmentShader:"varying vec3 d; void main(){ vec3 n=normalize(d); vec3 c=n.y>0.?mix(vec3(.80,.67,.54),vec3(.16,.24,.36),pow(n.y,.5)):vec3(.27,.22,.18); c+=vec3(5.,3.7,2.4)*pow(max(dot(n,normalize(vec3(78.,30.,-21.))),0.),60.); gl_FragColor=vec4(c,1.); }"}));
       around.add(ball);
       [u.tSmoke.value] = await Promise.all([smoke, lightFrom(renderer,scene,around,.02)]);
+      // The supplied Ranger rides on the nose, belly to the tower, standing on its stern.
+      const { model } = await crew;
+      model.rotation.set(-Math.PI/2,0,Math.PI);
+      model.position.set(0,61.29+STERN,-AXLE);
+      model.traverse(o=>{o.castShadow=o.receiveShadow=tier.name==="high";});
+      rocket.add(model);
       report(.4);
       ball.geometry.dispose();
       heights.forEach((_,i)=>{ends(i);lines.add(from,plug,1.22);});

@@ -21,7 +21,7 @@ Aim for a restrained, original science-fiction look. Let changes in scale, light
 | Launch at 36% | The plume and smoke merge into white near the pad. Reduce bloom locally and preserve darker smoke edges around the tower. Keep the bright nozzle core. |
 | Endurance at 55% | The ring reads clearly. Hold a wider shot before the close view so the planet and station establish scale. |
 | Wormhole at 54% | The lensing already reads well. Keep the rim sharp and match star brightness on the cut from orbit. |
-| Water at 39% | Portrait crops much of the craft off the left edge. Adjust the portrait camera distance and aim so the dish and legs read alongside the robot. On desktop reserve more space between the robot and GhostDesk copy. |
+| Water at 39% | Portrait crops much of the craft off the left edge. Adjust the portrait camera distance and aim so the dish and legs read alongside the robot. On desktop reserve more space between the robot and the project copy. |
 | Ice at 36.5% | The pale ground hides the feet and fracture. Increase local contact contrast and hold through the rebound before Experience fades in. |
 | Black hole at 32% | Keep the separate renderer. Check the transition from the bright ice field to black and preserve space around the text. |
 | Corridor at 10% | The bright bands cross the caption. Dim behind the words during their short appearance. |

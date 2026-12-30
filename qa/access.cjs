@@ -15,7 +15,7 @@ const url = process.argv[2] || "http://127.0.0.1:3210/";
       await shortcut("Projects").focus();
       await page.keyboard.press("Enter");
       await panel.waitFor();
-      assert.equal(await panel.locator("article a").count(),5);
+      assert.equal(await panel.locator("article a").count(),4);
       assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth));
       await page.keyboard.press("Escape");
       await shortcut("Contact").click();
@@ -30,10 +30,10 @@ const url = process.argv[2] || "http://127.0.0.1:3210/";
     await page.goto(url+"?motion=1&freeze&debug=shaders&tier=high");
     const menu = page.getByLabel("Chapters");
     await menu.waitFor();
-    assert.equal(await menu.locator("option").count(),10);
+    assert.equal(await menu.locator("option").count(),11);
     await checkLinks();
     await page.waitForFunction(()=>document.querySelector("output")?.textContent.startsWith("home ·"));
-    for (const id of [1,6,3,5]) {
+    for (const id of [1,7,3,6]) {
       await menu.selectOption(String(id));
       await page.waitForTimeout(260);
     }
@@ -47,13 +47,13 @@ const url = process.argv[2] || "http://127.0.0.1:3210/";
     await page.setViewportSize({width:844,height:390});
     await page.waitForTimeout(800);
     await framed();
-    assert.equal(await menu.inputValue(),"5");
+    assert.equal(await menu.inputValue(),"6");
     await page.screenshot({path:"qa/review/landscape-water.jpg"});
     await page.evaluate(()=>document.querySelector(".host canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
     await page.locator(".still").waitFor();
     await checkLinks();
     await page.goto(url+"resume");
-    assert.equal(await page.locator("article h3 a").count(),5);
+    assert.equal(await page.locator("article h3 a").count(),4);
     assert.deepEqual(errors,[]);
     console.log("Passed reduced motion, keyboard, project links, contact, chapter menu, interruptions, rotation, context loss, resume.");
   } finally { await browser.close(); }

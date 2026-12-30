@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects";
-import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { loadRanger } from "./ranger";
+import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
 
 const SKY = /* glsl */ `
   uniform float uT, uUp; uniform vec3 uSun;
@@ -33,9 +34,8 @@ export const createIce: ActFactory = (canvas, tier) => {
   scene.add(dome);
 
   // Rear skids in world space at the final landing yaw.
-  const pads = [-2, 2].map(x => new THREE.Vector2(x, -1.15).rotateAround(new THREE.Vector2(), -0.55));
+  const pads = [-3, 3].map(x => new THREE.Vector2(x, 0.75).rotateAround(new THREE.Vector2(), -0.55));
   const fracture = { value: 0 };
-  const pods: THREE.Object3D[] = [];
   // ---------- land: our snow and blue-ice shading over whichever terrain is present ----------
   const landMat = (map: THREE.Texture | null, bump: number) => new THREE.ShaderMaterial({
     uniforms: { ...u, tMap: { value: map }, uPads: { value: pads }, uFracture: fracture }, defines: map ? { MAP: "" } : {}, side: THREE.DoubleSide,
@@ -181,7 +181,7 @@ export const createIce: ActFactory = (canvas, tier) => {
   ]);
   const shift = steps([[0, 0], [0.28, 0], [0.37, 0.16], [0.68, 0.16], [0.79, 0], [1, 0]]);
 
-  grade.movers = [{ body: ship, r: 7 }];
+  grade.movers = [{ body: ship, r: 8 }];
   // The environment depends only on the initial sky. Build its filtered
   // lighting while the worker decodes the terrain, before any raycasts.
   async function prepareLight() {
@@ -198,7 +198,15 @@ export const createIce: ActFactory = (canvas, tier) => {
   grade.sun = u.uSun.value;
   return {
     async load(done) {
-      const assets = Promise.all([loadLocal("ice"), loadModel("probe"), loadSmoke(), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
+      const assets = Promise.all([loadLocal("ice"), loadRanger(tier, { name: "ranger-ice", uniforms: { cold, hot }, body: `
+          // Rime grows from the edges of the panels while it stands in the wind, and melts off when the engines light.
+          diffuseColor.rgb *= .82 + .22 * grime(vAt * 1.1, face);
+          float cells = grime(vAt * 3.1, face), fern = 1. - abs(vn(vAt.xz * 21. + cells * 6.) * 2. - 1.), fine = grime(vAt * 26., face);
+          float reach_ = cold * .80 - (.84 - .34 * smoothstep(-.2, .9, up) - 1.10 * (cells - .5) - .22 * fern);
+          float rime = smoothstep(0., .22, reach_); float damp_ = smoothstep(-.12, .02, reach_) * (1. - rime);
+          diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .3 * damp_), vec3(.78,.86,.94) * (.72 + .4 * fine), rime * .66);
+          roughnessFactor = mix(mix(roughnessFactor, .12, damp_), .62, rime); metalnessFactor *= 1. - rime; normal = rough3(normal, rime * (.006 * fine + .010 * fern));
+          totalEmissiveRadiance += vec3(.9,1.,1.1) * rime * step(.992, h21(floor(vAt.xz * 90. + vAt.y * 70.))) * .7 * pow(max(dot(normal, normalize(vViewPosition)), 0.), 6.);` }), loadSmoke(), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
         vec3 V = normalize(vW - cameraPosition), n = normalize(vN); if (dot(n, V) > 0.) n = -n;
         float crack = pow(1. - abs(vn(vL.xz * 5. + vK) * 2. - 1.), 8.), top = smoothstep(.02, .06, vL.y) * step(.5, vN.y), frosty = fbm(vL.xz * 9. + vK);
         vec3 S = vec3(1.25,1.08,.88), A = vec3(.27,.35,.46), wrap = max((dot(n, uSun) + vec3(.3,.6,.8)) / vec3(1.3,1.6,1.8), 0.);
@@ -208,7 +216,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         float F = .03 + .97 * pow(1. - max(dot(n, -V), 0.), 5.); c = mix(c, skyCol(reflect(V, n) * vec3(1., sign(reflect(V, n).y), 1.)), F * .7);
         c += S * pow(max(dot(n, normalize(uSun - V)), 0.), 160.) * 2.2; gl_FragColor = vec4(c, 1.);`)]);
       grade.prepare(scene, cam);
-      const [[terrain, craft, smoke, sheet]] = await Promise.all([assets, prepareLight()]);
+      const [[terrain, { model: craft }, smoke, sheet]] = await Promise.all([assets, prepareLight()]);
       u.tSmoke.value = smoke;
       sheets = sheet;
       for (const [i, q] of pads.entries()) {
@@ -218,10 +226,6 @@ export const createIce: ActFactory = (canvas, tier) => {
         m.scale.setScalar(0.92);
         broken.push(m);
         scene.add(m);
-      }
-      for (const tag of ["pod_L", "pod_R"]) {
-        const pod = craft.getObjectByName(tag);
-        if (pod) pods.push(pod);
       }
       done(0.7);
       if (terrain) {
@@ -238,7 +242,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         land.updateMatrixWorld(true);
         // rest the feet on the highest ground under them
         const ray = new THREE.Raycaster();
-        const soles = [...pads, new THREE.Vector2(0, 2.35).rotateAround(new THREE.Vector2(), -0.55)];
+        const soles = [...pads, ...[-1.5, 1.5].map((x) => new THREE.Vector2(x, -5.2).rotateAround(new THREE.Vector2(), -0.55))];
         const hits: number[] = [];
         let started = performance.now();
         for (const { x, y } of soles) {
@@ -250,7 +254,7 @@ export const createIce: ActFactory = (canvas, tier) => {
           hits.push(ray.intersectObject(land, true)[0]?.point.y ?? 0);
         }
         FLOOR = Math.max(...hits);
-        // Level the snow locally beneath all three skids. Blend back to the
+        // Level the snow locally beneath all four feet. Blend back to the
         // scanned surface beyond the pad, preserving the surrounding ridges.
         const near = terrain.model.getObjectByName("ice_near") as THREE.Mesh | undefined;
         if (near) {
@@ -274,30 +278,20 @@ export const createIce: ActFactory = (canvas, tier) => {
         land.add(new THREE.Mesh(g, landMat(null, 1.6)));
       }
       land.position.y = -FLOOR;
-      craft.position.y = 0.45;
       craftBody = craft;
       ship.add(craft);
-      const cone = new THREE.CylinderGeometry(0.42, 0.12, 4.4, 20, 1, true);
-      cone.translate(0, -2.2, 0);
-      for (const pod of pods) {
+      const cone = new THREE.CylinderGeometry(0.3, 0.1, 3.8, 20, 1, true);
+      cone.translate(0, -1.9, 0);
+      for (const [x, z] of [[-1.25, -3.9], [1.25, -3.9], [-0.95, 2.4], [0.95, 2.4]] as const) {
         const j = new THREE.Mesh(cone, jetMat);
-        j.position.set(0, 0, -1.3);
-        j.rotation.x = Math.PI / 2;
-        pod.add(j);
+        j.position.set(x, 0.62, z);
+        craft.add(j);
         jets.push(j);
       }
       eachMesh(ship, (m, mat) => {
         if (mat === (jetMat as unknown as THREE.MeshStandardMaterial)) return;
         m.castShadow = m.receiveShadow = tier.name === "high";
         if (mat.map) mat.map.anisotropy = 8;
-        // Rime grows from the edges of the panels while it stands in the wind, and melts off when the engines light.
-        if (mat.name === "probe_mat") weather(mat, "probe-ice", { cold, hot }, `
-          float cells = grime(vAt * 3.1, face), fern = 1. - abs(vn(vAt.xz * 21. + cells * 6.) * 2. - 1.), fine = grime(vAt * 26., face);
-          float reach_ = cold * .92 - (.80 - .34 * smoothstep(-.2, .9, up) - 1.10 * (cells - .5) - .22 * fern + .2 * smoothstep(.8, 2.6, vAt.y) * (1. - max(up, 0.)));
-          float rime = smoothstep(0., .22, reach_); float damp_ = smoothstep(-.12, .02, reach_) * (1. - rime);
-          diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .3 * damp_), vec3(.78,.86,.94) * (.72 + .4 * fine), rime * .82);
-          roughnessFactor = mix(mix(roughnessFactor, .12, damp_), .62, rime); metalnessFactor *= 1. - rime; normal = rough3(normal, rime * (.006 * fine + .010 * fern));
-          totalEmissiveRadiance += vec3(.9,1.,1.1) * rime * step(.992, h21(floor(vAt.xz * 90. + vAt.y * 70.))) * .7 * pow(max(dot(normal, normalize(vViewPosition)), 0.), 6.);`);
       });
       await grade.warm(scene, cam);
       done(1);
@@ -329,11 +323,10 @@ export const createIce: ActFactory = (canvas, tier) => {
         ship.rotation.set(-0.10 * ramp(k, 0.7, 0.92) * (1 - land_), lerp(yaw, 0.55, ramp(k, 0.8, 0.985)), clamp(-Math.atan2(Math.sin(turn), Math.cos(turn)) * 1.6, -0.6, 0.6) * (1 - ramp(k, 0.8, 0.95)));
       } else ship.rotation.set(-0.75 * ramp(out, 0.12, 0.7), 0.55 + 2.4 * ramp(out, 0.02, 0.45), 0.12 * window4(out, 0.05, 0.2, 0.3, 0.5));
       const burnUp = 0.35 * (1 - land_) + 1.1 * ramp(p, 0.79, 0.86);
-      for (const pod of pods) pod.rotation.x = -Math.PI / 2 * window4(p, 0.11, 0.24, 0.84, 0.93);
       fracture.value = ramp(p, 0.348, 0.378);
       // the legs give and push back once: weight arriving, held in the springs
       const land = clamp((p - 0.346) / 0.075), give = Math.exp(-land * 4) * Math.sin(land * 15) * 0.16 * (p > 0.346 && p < 0.79 ? 1 : 0);
-      craftBody.position.y = 0.45 - give;
+      craftBody.position.y = -give;
       craftBody.scale.set(1 + give * 0.05, 1 - give * 0.12, 1 + give * 0.05);
       const age = clamp((p - 0.348) / 0.075);
       chips.visible = age > 0;
@@ -377,9 +370,9 @@ export const createIce: ActFactory = (canvas, tier) => {
       punch(cam, 2.4 * window4(p, 0.795, 0.825, 0.84, 0.9), s.roll);
       cam.updateMatrixWorld();
       offset(cam, W, H, shift(p));
-      a.set(-2.9, -0.8, 0).applyEuler(ship.rotation).add(ship.position);
+      a.set(0, -0.6, -3.9).applyEuler(ship.rotation).add(ship.position);
       grade.haze(0, cam, a, [2.4, burnUp * 1.3]);
-      a.set(2.9, -0.8, 0).applyEuler(ship.rotation).add(ship.position);
+      a.set(0, -0.6, 2.4).applyEuler(ship.rotation).add(ship.position);
       grade.haze(1, cam, a, [2.4, burnUp * 1.3]);
       grade.shine(cam, u.uSun.value, 0.02, 0.02);
       u.uCam.value.copy(cam.position);

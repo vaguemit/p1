@@ -25,24 +25,30 @@ export const FIELD_SKY = /* glsl */ `
  * Light inside a crop. Leaves absorb along the sun's path (Beer and Lambert), so the same call
  * shades the plants, the soil, the grass, the pollen and the shafts in the fog.
  */
-// Signed distance through a 30 m turn. Every part of the wake samples the
-// same curve behind the front bumper, including when the scroll reverses.
+// The line the truck drives. On the road it is a 30 m turn to the right into the crop.
+// Where uLane is 0 there is no road, only crop, and the line weaves through it, fixed to
+// the soil. Every part of the wake samples the same curve, also when the scroll reverses.
+// uDir is 1 when the truck drives away from us and -1 when it comes towards us.
 export const TRACK = /* glsl */ `
-  uniform float uTurnDistance;
-  float pathX(float z){ return -8.8*smoothstep(0.,30.,uTurnDistance-z); }
+  uniform float uTurnDistance, uLane, uDir, uS;
+  float pathX(float z){ return uLane > .5 ? 8.8*smoothstep(0.,30.,uTurnDistance-z) : 4.4*sin((z-uS)*.047) + 1.3*sin((z-uS)*.021+1.); }
 `;
 export const FIELD_LIGHT = /* glsl */ `
   ${TRACK}
-  uniform float uS;
+  uniform float uCross;
+  // two tracks cut across the field, one on each side of the road
+  float crossing(vec2 q){ return uDir < 0. && abs(q.x) < 52. ? abs(q.y - uCross + (q.x > 0. ? 11. : 0.)) : 99.; }
+  // how deep a point stands in the crop, measured from the nearest open ground
+  float inside(vec3 P){ return uLane > .5 ? max(abs(P.x) - uLane, 0.) : P.z > -3. ? max(abs(P.x - pathX(P.z)) - 1.5, 0.) : 3.; }
   const float CROP = 2.12;
   vec3 sunCol(){ return vec3(2.35, 2.02, 1.52); }
   vec3 ambCol(){ return vec3(.34, .43, .56); }
   float canopySun(vec3 P){
     float sx = sign(uSun.x), ax = P.x * sx, side = max(abs(uSun.x), .05);
-    float enter = abs(P.x) < ${EDGE.toFixed(2)} ? (${EDGE.toFixed(2)} - ax) / side : 0.;
+    float enter = abs(P.x) < uLane ? (uLane - ax) / side : 0.;
     vec3 Q = P + uSun * enter;
     float L = max(CROP - Q.y, 0.) / uSun.y;
-    if (ax < -${EDGE.toFixed(2)}) L = min(L, (-ax - ${EDGE.toFixed(2)}) / side);
+    if (uLane > .5 && ax < -uLane) L = min(L, (-ax - uLane) / side);
     if (L <= 0.) return 1.;
     vec3 M = Q + uSun * min(L, 1.4) * .5; vec2 m = vec2(M.z - uS, M.x);
     float leaf = vn(m * vec2(3.4, 2.6) + M.y * 2.3) * .62 + vn(m * 8.3 + M.y * 5.1) * .38;
@@ -50,12 +56,12 @@ export const FIELD_LIGHT = /* glsl */ `
   }
   /** Share of the sky a point can see from inside the rows. The lane opens up the outer plants. */
   float canopySky(vec3 P){
-    float deep = max(CROP - P.y, 0.), lane = max(abs(P.x) - ${EDGE.toFixed(2)}, 0.);
+    float deep = max(CROP - P.y, 0.), lane = inside(P);
     return max(exp(-1.25 * deep) , .52 * exp(-lane * .95));
   }
   /** Light that has already bounced: green from neighbouring leaves, warm from the sunlit road. */
   vec3 canopyBounce(vec3 P, float down){
-    float deep = max(CROP - P.y, 0.), lane = max(abs(P.x) - ${EDGE.toFixed(2)}, 0.);
+    float deep = max(CROP - P.y, 0.), lane = inside(P);
     vec3 green = vec3(.052, .098, .018) * exp(-.62 * deep) * smoothstep(-.1, .6, deep + .2);
     vec3 road = vec3(.21, .135, .078) * exp(-lane * .8) * exp(-max(P.y, 0.) * .55) * (.25 + .75 * down);
     return sunCol() * (green + road);
@@ -116,7 +122,7 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
   // One noise lookup instead of two: fog only needs the broad gaps between rows.
   float shaft(vec3 P){
     float sx = sign(uSun.x), side = max(abs(uSun.x), .05);
-    vec3 Q = P + uSun * (abs(P.x) < ${EDGE.toFixed(2)} ? (${EDGE.toFixed(2)} - P.x * sx) / side : 0.);
+    vec3 Q = P + uSun * (abs(P.x) < uLane ? (uLane - P.x * sx) / side : 0.);
     float L = max(CROP - Q.y, 0.) / uSun.y;
     if (L <= 0.) return 1.;
     vec3 M = Q + uSun * min(L, 1.4) * .5;
@@ -136,7 +142,8 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
       float h = max(P.y, 0.);
       float rho = .0042 * exp(-h / 1.7) * (.25 + 1.5 * n) + .00062 * exp(-h / 11.);
       // dust hanging in the lane behind the truck
-      if (P.z > 2.) rho += uWake * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., P.z) * exp(-max(P.z, 0.) * .05) * (.3 + 1.4 * n);
+      float past = P.z * uDir;
+      if (past > 2.) rho += uWake * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., past) * exp(-past * .05) * (.3 + 1.4 * n);
       float lit = P.y < CROP ? shaft(P) : 1.;
       float k = exp(-rho * dt);
       L += T * (1. - k) * (S * lit + A); T *= k;
@@ -171,13 +178,13 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     #ifndef MAIZE
       vC = color;
     #endif
-    if (pick < LO || pick >= lim || r.w < .035) return;
+    if (pick < LO || pick >= lim || r.w < .035 || crossing(vec2(x, z)) < 1.7) return;
     vec4 c0 = projectionMatrix * viewMatrix * vec4(x, 1.2, z, 1.);
     if (c0.w < -1.6 || abs(c0.x) > c0.w * 1.08 + 3.2) return;
     vec2 soil = vec2(x, z - uS);
     float hill = abs(x) > 16. ? (fbm(soil * vec2(.009, .013)) - .42) * 19. * smoothstep(16., 180., abs(x)) : 0.;
     // vigour varies over metres as soil does, and from plant to plant
-    float s = (.86 + .20 * vn(soil * .16) + .13 * (r.z - .5)) * mix(.86, 1., smoothstep(.0, .7, abs(x) - ${EDGE}));
+    float s = (.86 + .20 * vn(soil * .16) + .13 * (r.z - .5)) * (uLane > .5 ? mix(.86, 1., smoothstep(.0, .7, abs(x) - uLane)) : 1.);
     float a = r.x * 6.2832 + r.y * 9., ca = cos(a), sa = sin(a);
     vec3 q = position * vec3(WIDE, 1., WIDE) * s, m = normal; vP = position;
     q.xz = mat2(ca, sa, -sa, ca) * q.xz; m.xz = mat2(ca, sa, -sa, ca) * m.xz;
@@ -191,9 +198,10 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     #ifndef FAR
       q.y += .022 * sin(uT * (4. + 3. * r.x) + position.x * 9. + r.y * 40.) * reach * (.3 + g);
     #endif
-    float wake = uWake * exp(-pow(abs(z - 5.) * .13, 2.)) * exp(-(abs(x) - ${EDGE}) * .55);
-    q.z += wake * h * h * .5; q.x += sign(x) * wake * h * h * .36 + wake * sin(uT * 17. + r.w * 30.) * h * .06;
-    if (uTurnDistance > 0. && x < 0. && z > -3.4) {
+    float off = uLane > .5 ? x : x - pathX(z);
+    float wake = uWake * exp(-pow(abs(z * uDir - 5.) * .13, 2.)) * exp(-max(abs(off) - max(uLane, 1.4), 0.) * .55);
+    q.z += uDir * wake * h * h * .5; q.x += sign(off) * wake * h * h * .36 + wake * sin(uT * 17. + r.w * 30.) * h * .06;
+    if ((uLane < .5 || uTurnDistance > 0. && x > 0.) && z > -3.4) {
       float lateral = x-pathX(z);
       float hit = (1.-smoothstep(1.06,1.64,abs(lateral)))*smoothstep(-3.4,-1.5,z);
       float crush = hit*(1.-.12*smoothstep(3.,8.,z));
@@ -202,6 +210,7 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
       q.z -= bend*.72;
       q.y *= 1.-.95*crush;
       m = normalize(m+vec3(0.,crush*.7,-crush*.4));
+      vR.w = max(vR.w, .8+.2*crush); vR.z = max(vR.z, crush); // broken stalks show their pale undersides
     }
     q += vec3(x, hill, z); vW = q; vN = m; vLeaf = uv;
     #ifndef DETAIL
@@ -329,7 +338,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     { geo: far ?? standIn(false), lo: R.mid, hi: R.far, rows: R.rows[2]!, stride: R.strides[2]! },
   ];
   let plants = 0;
-  const culls: ((cam: THREE.Camera, S: number) => void)[] = [], VP = new THREE.Matrix4();
+  const culls: ((cam: THREE.Camera, S: number, closed: boolean) => void)[] = [], VP = new THREE.Matrix4();
   lods.forEach((l, k) => {
     const back = Math.min(l.hi, 9), count = Math.ceil((l.hi + back + 3) / (GAP * l.stride));
     const live = new THREE.InstancedBufferAttribute(new Float32Array(l.rows * 2 * count * 3), 3).setUsage(THREE.DynamicDrawUsage);
@@ -347,7 +356,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     // HI. Keep a margin beyond the maximum 0.112 m root displacement.
     const margin = l.lo*.11 + .2;
     const lo = Math.max(l.lo-margin,0)**2, hi = (l.hi+margin)**2, step = GAP*l.stride;
-    culls.push((cam, S) => {
+    culls.push((cam, S, closed) => {
       const e = VP.elements, to = live.array as Float32Array, { x: cx, y: cy, z: cz } = cam.position;
       const z0 = Math.floor((cz + back - S) / step) * step + S, dy = (1.2 - cy) ** 2;
       // Below the tassels the first rows hide everything behind them.
@@ -355,7 +364,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
       let m = 0;
       for (let i = 0; i < rows; i++)
         for (let s = -1; s < 2; s += 2) {
-          const x = s * (EDGE + 0.14 + i * ROW), dx = (x - cx) ** 2 + dy;
+          const x = s * (closed ? (i + 0.5) * ROW : EDGE + 0.14 + i * ROW), dx = (x - cx) ** 2 + dy;
           if (dx > hi) continue;
           for (let n = 0; n < count; n++) {
             const z = z0 - n * step, d = dx + (z - cz) ** 2;
@@ -394,7 +403,9 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   const blades = new THREE.InstancedBufferAttribute(new Float32Array(roots),4).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute("root",blades);
   const frustum = new THREE.Frustum(), clump = new THREE.Sphere(new THREE.Vector3(),1.6);
-  culls.push((cam,S)=>{
+  culls.push((cam,S,closed)=>{
+    grass.visible = !closed;
+    if (closed) return;
     frustum.setFromProjectionMatrix(VP);
     const end=cam.position.z+4;
     let count=0;
@@ -421,9 +432,9 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
         float grow = (1. - smoothstep(26., 44., uCam.z - z)) * smoothstep(2.4, 3.5, ax) * (.55 + 1.05 * vn(vec2(root.x * 1.3, (z - uS) * .55)));
         float a = root.z * 6.283, ca = cos(a), sa = sin(a); vec3 q = position * vec3(1.5, 1., 1.5); q.xz = mat2(ca, sa, -sa, ca) * q.xz;
         vec3 m = normal; m.xz = mat2(ca, sa, -sa, ca) * m.xz;
-        q *= grow * (.55 + .8 * root.w);
+        q *= grow * (.55 + .8 * root.w) * smoothstep(1.2, 2.4, crossing(vec2(root.x, z)));
         float bend = blade.x * blade.x;
-        q.x += bend * (.05 * sin(uT * 2.3 + root.y * .7 + root.x * 3.) + sign(root.x) * .16 * uWake * exp(-pow((z - 4.) * .16, 2.)));
+        q.x += bend * (.05 * sin(uT * 2.3 + root.y * .7 + root.x * 3.) + sign(root.x) * .16 * uWake * exp(-pow((z * uDir - 4.) * .16, 2.)));
         q += vec3(root.x, 0., z); vW = q; vN = m; vK = vec3(blade, root.w);
         gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
     fragmentShader: `#define OCT 3\n${NOISE}${FIELD_SKY}${FIELD_LIGHT} varying vec3 vN, vW; varying vec3 vK;
@@ -460,9 +471,10 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   pollen.frustumCulled = false;
   pollen.renderOrder = 6;
   scene.add(pollen);
-  const cull = (cam: THREE.Camera, S: number) => {
+  /** closed: the crop covers the road as well */
+  const cull = (cam: THREE.Camera, S: number, closed: boolean) => {
     VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    for (const f of culls) f(cam, S);
+    for (const f of culls) f(cam, S, closed);
   };
   return { plants, supplied, cull };
 }

@@ -5,7 +5,7 @@
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, weather } from "./effects";
-import { Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { Grade, NOISE, bakeNoise, mapNoise, mapped, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
 import { readAway } from "./files";
 import { TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
 
@@ -59,7 +59,7 @@ const LIGHT = /* glsl */ `
     float dh = max(-5.,V.y*dist*.16);
     float column = dist*exp(-cameraPosition.y*.16)*(abs(dh)<.002 ? 1.-dh*.5 : (1.-exp(-dh))/dh);
     float tau = .00049*dist + .00128*column;
-    vec3 inscatter = hazeCol(V)*vec3(.95,.934,.88) + vec3(.42,.295,.16)*pow(max(dot(V,uSun),0.),6.);
+    vec3 inscatter = hazeCol(V)*vec3(.95,.934,.88) + vec3(.17,.12,.07)*pow(max(dot(V,uSun),0.),6.);
     return mix(c,inscatter,1.-exp(-tau));
   }`;
 
@@ -145,6 +145,30 @@ function suppliedCorn(m: THREE.Group, inst: THREE.InstancedBufferAttribute) {
   return g;
 }
 
+const OLD_PAINT = /* glsl */ `
+  vec3 k = abs(face); vec2 lay = k.x > max(k.y, k.z) ? vAt.zy : k.y > k.z ? vAt.xz : vAt.xy; // laid out along the panel
+  float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
+  float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 11., lay.y * .9 + 4.));
+  // chalked white under years of blue-grey dirt that rain has pulled into streaks
+  vec3 paint = mix(vec3(.46,.46,.43), vec3(.66,.64,.57), smoothstep(.36, .62, broad));
+  float film = clamp(.60 + 1.9 * (.47 - broad) + side * 1.7 * (run - .46) + .6 * (fine - .5), .08, 1.);
+  paint = mix(paint, mix(vec3(.095,.118,.124), vec3(.150,.118,.080), smoothstep(.40, .62, flake)), film * .86) * (.86 + .3 * fine);
+  // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
+  float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
+  float peel = smoothstep(.560, .576, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
+  float below = smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low) * side * smoothstep(.40, .62, run);
+  vec3 steel = mix(vec3(.225,.19,.165), vec3(.13,.115,.105), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
+  paint = mix(paint, vec3(.60,.60,.56), lip * .7); // the lifted rim still shows clean white
+  // long scrapes along the doors
+  float scrape = smoothstep(.66, .76, vn(vec2(lay.x * 3., lay.y * 120.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.)) * side * smoothstep(.75, 1., vAt.y);
+  paint = mix(paint, vec3(.66,.67,.64), scrape * .7);
+  paint = mix(paint, oxide * 1.1, below * .8);
+  paint = mix(paint, mix(steel, oxide, rust), peel);
+  float dust = clamp(low * (.42 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
+  diffuseColor.rgb = mix(paint, vec3(.330,.245,.155), dust * .9);
+  roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = .35 * peel * (1. - rust) * (1. - dust);
+  normal = rough3(normal, .0011 * lip - .0014 * peel + .0009 * rust * fine);`;
+
 export const createEarth: ActFactory = (canvas, tier) => farm(canvas, tier, false);
 export const createHome: ActFactory = (canvas, tier) => farm(canvas, tier, true);
 
@@ -159,17 +183,18 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const u = {
     uT: { value: 0 }, uDay: { value: 0 }, uSun: { value: new THREE.Vector3(0.8, 0.45, -0.25).normalize() },
     uS: { value: 0 }, uHouse: { value: -1000 }, uCam: { value: new THREE.Vector3() },
-    uTurnDistance: { value: -100 }, uAir: { value: new THREE.Vector3() }, uTurn: { value: 0 }, uWake: { value: 0 },
+    uTurnDistance: { value: -1e4 }, uLane: { value: EDGE }, uDir: { value: 1 }, uCross: { value: 0 }, uAir: { value: new THREE.Vector3() }, uTurn: { value: 0 }, uWake: { value: 0 },
     tAir: { value: null as THREE.Texture | null }, uInvVP: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) },
-    tSmoke: { value: null as THREE.Texture | null },
+    tSmoke: { value: null as THREE.Texture | null }, tNoise: { value: null as THREE.Texture | null },
   };
+  const tabled = !home && tier.name !== "high";
   let slid = 0, washing: Ropes | null = null;
   // The chase has its own sky, light and fog (field.ts). The farmhouse keeps the originals.
-  const grade = new Grade(renderer, tier, home ? undefined : { glsl: fogGLSL(tier), uniforms: u });
+  const grade = new Grade(renderer, tier, home ? undefined : { glsl: tabled ? mapped(fogGLSL(tier)) : fogGLSL(tier), uniforms: u });
   const sky_ = home ? SKY : FIELD_SKY, light_ = home ? LIGHT : FIELD_LIGHT;
   const crop: Record<string, string> = home ? {} : { FIELD: "", ...(tier.post ? {} : { FLATFOG: "" }) };
   const span = reach(tier);
-  let airRT: THREE.WebGLRenderTarget | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
+  let airRT: THREE.WebGLRenderTarget | null = null, noiseRT: THREE.WebGLRenderTarget | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
 
   // ---------- sky, hills, stars ----------
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
@@ -235,22 +260,30 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const lift = home ? (tier.density < 0.5 ? "14., 33." : tier.name === "mid" ? "22., 48." : "29., 64.") : `${(span.far * 0.5).toFixed(1)}, ${(span.far * 0.86).toFixed(1)}`;
   const ground = new THREE.Mesh(gg, new THREE.ShaderMaterial({
     uniforms: u, side: THREE.DoubleSide, defines: crop,
-    vertexShader: `#define OCT 3\n${NOISE} uniform float uS, uHouse; uniform vec3 uCam; varying vec3 vW; varying float vTop, vLift; ${YARD}
-      void main(){ vec3 q = position; q.z += uCam.z; float far = smoothstep(${lift}, length(q.xz - uCam.xz)); vLift = far;
+    vertexShader: `#define OCT 3\n${NOISE} uniform float uHouse; uniform vec3 uCam; varying vec3 vW; varying float vTop, vLift; ${YARD}
+      ${home ? TRACK : FIELD_SKY + FIELD_LIGHT}
+      void main(){ vec3 q = position; q.z += uCam.z; if (uLane < .5) q.y = 1.; float far = smoothstep(${lift}, length(q.xz - uCam.xz)); vLift = far;
         float flat_ = yard(q.xz); vTop = q.y;
         vec2 soil = vec2(q.x, q.z - uS);
         float hill = (fbm(soil * vec2(.009,.013)) - .42) * 19. * smoothstep(16., 180., abs(q.x));
         float canopy = .80 + .21 * vn(soil * .25) + .055 * sin(q.x*8.267);
         far *= canopy;
         // Ease the canopy down beside the lane. The outermost rows are live stalks.
-        if (uHouse < -100.) far *= smoothstep(3.94,5.44,abs(q.x));
+        if (uHouse < -100. && uLane > .5) far *= smoothstep(3.94,5.44,abs(q.x));
+        #ifdef FIELD
+          far *= smoothstep(1.4,3.,crossing(q.xz));
+        #endif
         q.y = q.y * mix(.02, ${TOP.toFixed(2)}, far) * (1. - flat_) + hill; vW = q; gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
     fragmentShader: `#define OCT 4\n${NOISE}${sky_}${light_} uniform float ${home ? "uS, " : ""}uHouse; uniform vec3 uAir; varying vec3 vW; varying float vTop, vLift; ${YARD}
       // the road in relief: worn ruts, a grassy crown, stones and washed-out grooves
       float relief(vec2 q){ float t = abs(abs(q.x) - .88 + .16*(vn(vec2(q.y*.14,2.))-.5)); return .42 * smoothstep(.06,.34,t) + .34 * vn(q * vec2(13.,11.)) + .24 * vn(q * vec2(31.,27.)); }
       void main(){
         vec3 V = vW - cameraPosition; float dist = length(V); V /= dist;
-        vec2 q = vec2(vW.x, vW.z - uS); float ax = abs(q.x), px = max(fwidth(q.x), 1e-4), pz = max(fwidth(q.y), 1e-4);
+        vec2 q = vec2(vW.x, vW.z - uS); float ax = abs(q.x)
+        #ifdef FIELD
+          + (uLane < .5 ? 60. : 0.)
+        #endif
+          , px = max(fwidth(q.x), 1e-4), pz = max(fwidth(q.y), 1e-4);
         vec3 S = sunCol(), A = ambCol();
         float cave = 1.;
         // Follow the view down into the relief close by, so stones and rut edges cover what is behind them.
@@ -277,6 +310,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         float nl = max(uSun.y, .03) * 1.15 + .22;
         // corn canopy: rows, plants, and broad patches, each fading to its average before it can alias
         float corn = smoothstep(${(EDGE - 0.05).toFixed(2)}, ${(EDGE + 0.05).toFixed(2)}, ax) * smoothstep(.02, .3, vTop) * (1. - yard(vW.xz));
+        #ifdef FIELD
+          float cut_ = 1. - smoothstep(1.3, 1.9, crossing(vW.xz) + (tuft - .5) * .8);
+          alb = mix(alb, mix(dirt, grass, .35), cut_ * step(${EDGE.toFixed(2)}, ax)); corn *= 1. - cut_;
+        #endif
         if (corn > 0.) {
         #ifdef FIELD
           // No canopy contribution below the first visible layer.
@@ -344,7 +381,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           float inCrop = corn * (1. - smoothstep(.35,.85,vLift));
           sh = mix(sh, 0., corn * smoothstep(.35,.85,vLift));
           if (inCrop > 0.) A = A * mix(1., canopySky(at), inCrop) + canopyBounce(at, 0.) * .5 * inCrop;
-          if (uTurnDistance > 0. && vW.z > -3. && q.x < -2.7) {
+          if ((uLane < .5 || uTurnDistance > 0. && q.x > 2.7) && vW.z > -3.) {
             float lane = abs(q.x-pathX(vW.z));
             float tire = 1.-smoothstep(.10,.24,abs(lane-.88)+.055*(fine-.5));
             float rolled = (1.-smoothstep(1.1,1.6,lane))*smoothstep(-3.,-.6,vW.z);
@@ -493,9 +530,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   dg.instanceCount = DN;
   const dust = new THREE.Mesh(dg, new THREE.ShaderMaterial({
     uniforms: u, transparent: true, depthWrite: false, defines: crop,
-    vertexShader: `${TRACK} attribute vec4 seed; uniform float uS, uT, uWake; varying vec2 vQ; varying float vA, vK; varying vec3 vW;
-      void main(){ float L = 62.; float behind = mod(uS - seed.x * L, L); float age = behind / L; // 0 at the wheels
-        vec3 c = vec3((step(.5, seed.y) * 2. - 1.) * .8 + (seed.z - .5) * (.4 + age * 4.5), .12 + age * (1.3 + seed.w * 1.7), 1.7 + behind);
+    vertexShader: `${TRACK} attribute vec4 seed; uniform float uT, uWake; varying vec2 vQ; varying float vA, vK; varying vec3 vW;
+      void main(){ float L = 62.; float behind = mod(uDir * uS - seed.x * L, L); float age = behind / L; // 0 at the wheels
+        vec3 c = vec3((step(.5, seed.y) * 2. - 1.) * .8 + (seed.z - .5) * (.4 + age * 4.5), .12 + age * (1.3 + seed.w * 1.7), uDir * (1.7 + behind));
         c.x += pathX(c.z) - age * age * 4.; float size = .28 + age * 3.4 * (.6 + seed.w * .6);
         vA = smoothstep(0., .03, age) * pow(1. - age, 1.7) * uWake; vQ = position.xy; vK = seed.w + seed.z; vW = c;
         vec4 mv = viewMatrix * vec4(c, 1.); float near = smoothstep(.4, 3.4, -mv.z); vA *= near; mv.xy += position.xy * size; gl_Position = projectionMatrix * mv; }`,
@@ -507,7 +544,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           c = vec3(.46,.355,.245) * (sunCol() * canopySun(vW) * (.30 + .16 * vQ.y + .95 * pow(max(dot(V, uSun), 0.), 5.)) + ambCol() * .75);
         #endif
         c *= .55 + .85 * sm.r;
-        gl_FragColor = vec4(c, a * .30);
+        gl_FragColor = vec4(c, a * .40);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -526,16 +563,16 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     litter.instanceCount = count;
     const chaff = new THREE.Mesh(litter,new THREE.ShaderMaterial({
       uniforms: u, side: THREE.DoubleSide,
-      vertexShader: `${TRACK} uniform float uS,uWake; attribute vec4 seed; varying vec3 tint;
+      vertexShader: `${TRACK} uniform float uWake; attribute vec4 seed; varying vec3 tint;
         void main(){
-          float d = mod(uS + seed.x*22.,22.);
+          float d = mod(uDir*uS + seed.x*22.,22.);
           float age = d/22., phase = seed.y*6.283 + d*1.64;
           float arc = 4.*age*(1.-age);
           float side = seed.z>.5 ? 1. : -1.;
           vec3 lift = vec3(side*(.88+seed.w*1.35*arc)-age*age*2.,
-            .045 + arc*seed.y*1.66 + .13*arc*sin(phase*.43), 1.72 + d);
+            .045 + arc*seed.y*1.66 + .13*arc*sin(phase*.43), uDir*(1.72 + d));
           lift.x += pathX(lift.z);
-          float cut = smoothstep(2.9,4.8,-lift.x);
+          float cut = uLane < .5 ? 1. : smoothstep(2.9,4.8,lift.x);
           lift.y += cut*arc*(.8+seed.z);
           vec3 q = position * (.013+.039*seed.z)*arc*uWake*(1.+cut*2.1);
           q.xy = mat2(cos(phase),sin(phase),-sin(phase),cos(phase))*q.xy;
@@ -594,22 +631,27 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
 
   // ---------- staging ----------
   // The camera falls back from the drone to pick up the truck, then cranes up.
-  const drive = (x: number) => home ? 0 : x * (96 + 24 * x);
+  const drive = (x: number) => home ? 0 : x * (128 + 32 * x);
+  // Three shots: from the air as the truck comes towards us, close behind it into the turn,
+  // and over the crop as it ploughs through.
+  const AIR = .2, PLOUGH = .72, TURN = .515;
+  let take = -1;
   const cruise = (x: number) => home ? 0 : lerp(12, 16, ramp(x, 0, 0.3));
   const rail = new Rail([
-    { p: 0, pos: [-1.8, 11.2, 33], at: [0.1, 2.55, -33], fov: 41 },
-    { p: 0.09, pos: [-2.45, 9.3, 27], at: [-0.1, 2.6, -26], fov: 42, roll: -.012 },
-    { p: 0.19, pos: [-2.7, 6.1, 18.6], at: [0, 2.35, -15], fov: 43 },
-    { p: 0.29, pos: [-0.85, 3.4, 13.2], at: [0, 1.9, -10], fov: 42 },
-    { p: 0.42, pos: [0.55, 1.45, 10], at: [0, 1.45, -6], fov: 41 },
-    { p: 0.56, pos: [2.06, 1.48, 9.6], at: [-0.3, 1.73, -3.1], fov: 43, roll: .011 },
-    { p: 0.68, pos: [2.13, 3.25, 9.7], at: [0, 1.3, -5], fov: 46 },
-    { p: 0.8, pos: [-1.35, 6.4, 13], at: [-0.6, 1.55, -7], fov: 46 },
-    { p: 0.86, pos: [-2.7, 7.7, 14], at: [-1.8, 2.25, -9], fov: 46 },
-    { p: 0.91, pos: [-3.8, 7.8, 14], at: [-6.4, 7.8, -32], fov: 42 },
-    { p: 1, pos: [-7, 10, 14], at: [-26, 23, -52], fov: 39 },
+    { p: 0, pos: [24, 20, 28], at: [-4.2, 0, -2.5], fov: 37 },
+    { p: AIR - .0001, pos: [18, 14.6, 23], at: [-2.8, 0, 1.6], fov: 37 },
+    { p: AIR, pos: [2.9, 6.6, 19.4], at: [0, 2.3, -15], fov: 43 },
+    { p: .29, pos: [1.0, 3.4, 13.2], at: [0, 1.9, -10], fov: 42 },
+    { p: .40, pos: [-.55, 1.45, 10], at: [0, 1.45, -6], fov: 41 },
+    { p: .53, pos: [-2.06, 1.55, 9.6], at: [.3, 1.73, -3.1], fov: 43, roll: -.011 },
+    { p: .63, pos: [-2.13, 3.25, 9.7], at: [0, 1.3, -5], fov: 46 },
+    { p: PLOUGH - .0001, pos: [-.4, 5.4, 12.4], at: [.4, 1.4, -7], fov: 46 },
+    { p: PLOUGH, pos: [-1.6, 5.9, 13.8], at: [.5, 1.75, 0], fov: 47 },
+    { p: .86, pos: [.8, 7.0, 14.6], at: [0, 1.75, -1.5], fov: 47, roll: .012 },
+    { p: .925, pos: [1.6, 8.0, 15.2], at: [1.2, 3.6, -14], fov: 45 },
+    { p: 1, pos: [3, 11, 15], at: [15, 24, -44], fov: 40 },
   ]);
-  const shift = steps([[0, 0], [0.19, 0], [0.26, 0.105], [0.36, 0.105], [0.48, -0.08], [0.59, -0.08], [0.71, 0], [1, 0]]);
+  const shift = steps([[0, 0], [AIR, 0], [AIR + .0001, .1], [.36, .1], [.41, -.1], [.5, -.1], [.57, 0], [1, 0]]);
   const fwd = new THREE.Vector3();
   const cA = new THREE.Color(), cB = new THREE.Color();
   const tri = (out: THREE.Color, d: number, ...[a,b,c]: [number,number,number]) => (d < 1 ? out.set(a).lerp(cB.set(b), d) : out.set(b).lerp(cB.set(c), d - 1));
@@ -617,18 +659,27 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   let combine: THREE.Group | undefined;
   function pose(dt: number, t: number) {
     T += cruise(p) * dt;
-    const X = drive(p), S = X + T;
-    const dS = S - lastS;
+    const next = home ? 1 : p < AIR ? 0 : p < PLOUGH ? 1 : 2, cut = next !== take, dir = next === 0 ? -1 : 1;
+    take = next;
+    const X = drive(p), S = dir * (X + T);
+    const dS = cut ? 0 : S - lastS;
+    if (cut) grade.cut();
+    u.uDir.value = dir;
+    u.uLane.value = take === 2 ? 0 : EDGE;
+    // the cross tracks come round again long after they have left the picture
+    u.uCross.value = ((((S - 22) + 125) % 160) + 160) % 160 - 125;
     slid = dS;
     lastS = S;
     const v = clamp(Math.abs(dS) / Math.max(dt, 1e-3) / 17);
     u.uT.value = t;
     u.uS.value = S;
-    const turn = home ? -100 : drive(p) - drive(.54);
+    const turn = take === 1 && !home ? drive(p) - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
     if (combine && !home) {
-      combine.position.z = S - 82;
-      combine.visible = combine.position.z < 12;
+      if (take === 0) combine.position.set(-27, .015, u.uCross.value - 3.2);
+      else combine.position.set(-6.7, .015, S - 116);
+      combine.rotation.y = take === 0 ? 1.4 : .22;
+      combine.visible = take < 2 && combine.position.z < 12;
     }
     if (dt === 0) u.uWake.value = cruise(p) / 17;
     else u.uWake.value += (Math.max(v, cruise(p) / 17) - u.uWake.value) * (1 - Math.exp(-dt * 1.6));
@@ -640,7 +691,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     u.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
 
     // truck: wheels turn with the ground, body rides on springs a beat behind the bumps
-    spin -= dS / wheelR;
+    spin -= dir * dS / wheelR;
     for (const k of ["wheel_FL", "wheel_FR", "wheel_RL", "wheel_RR"]) {
       const o = part[k];
       if (!o) continue;
@@ -650,29 +701,37 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const bump = (s: number) => Math.sin(s * 0.9) * 0.4 + Math.sin(s * 2.17 + 1) * 0.3 + Math.sin(s * 0.31 + 2) * 0.5;
     const go = u.uWake.value;
     const f = clamp(turn / 30);
-    const yaw = Math.atan(8.8 * 6 * f * (1-f) / 30);
-    truck.position.x = -8.8*ramp(turn,0,30) + .22*Math.sin(S*.021)*go*(1-f);
-    truck.rotation.y = Math.PI + yaw + .012*Math.cos(S*.021)*go;
+    // the same line the shaders draw, and the way it points where the truck stands
+    const line = (z: number) => 4.4*Math.sin((z-S)*.047) + 1.3*Math.sin((z-S)*.021+1);
+    const yaw = take === 2 ? Math.atan(line(1) - line(0)) : -Math.atan(8.8 * 6 * f * (1-f) / 30);
+    truck.position.x = take === 2 ? line(0) : 8.8*ramp(turn,0,30) + .22*Math.sin(S*.021)*go*(1-f);
+    truck.rotation.y = (dir > 0 ? Math.PI : 0) + yaw + .012*Math.cos(S*.021)*go;
     blob.position.x = truck.position.x;
     blob.rotation.z = yaw;
-    const offroad = ramp(turn,9,16);
+    const offroad = take === 2 ? 1 : ramp(turn,9,16);
     truck.position.y = offroad*(.036+.026*Math.sin(S*2.4)+.012*Math.sin(S*4.1));
     const b = part.truck_body;
     if (b) {
       b.position.y = bodyY + bump(S - 1.2) * 0.007 * go + Math.sin(t * 38) * 0.0012;
-      b.rotation.x = (bump(S) - bump(S - 2.6)) * 0.002 * go - 0.02 * window4(p, 0.66, 0.7, 0.72, 0.76);
-      b.rotation.z = Math.sin(S * 0.55 + 0.6) * 0.012 * go + .045*Math.sin(2*Math.PI*f) + offroad*.022*Math.sin(S*1.9);
+      b.rotation.x = (bump(S) - bump(S - 2.6)) * 0.002 * go - 0.02 * window4(p, 0.6, 0.63, 0.65, 0.69);
+      b.rotation.z = Math.sin(S * 0.55 + 0.6) * 0.012 * go - .045*Math.sin(2*Math.PI*f) + offroad*.022*Math.sin(S*1.9);
     }
     // Shallow descending S-turn, passing close enough to read the wing planform.
-    const chase = ramp(p, 0, .31), leave = ramp(p, .69, 1);
+    const chase = ramp(p, .1, .33), leave = ramp(p, .84, 1);
     const bank = .33*Math.cos(p*10.3+.32) + .12*Math.sin(t*.48) + .32*leave;
     const narrow = 1 - ramp(W/H,.5,1.45);
     drone.position.set(
-      truck.position.x + (3.65*Math.sin(9*p+.7) + Math.sin(t*.4)*.45)*(1-.7*narrow) - leave*42,
-      lerp(15.7, 5.84, chase) + .81*window4(p,.45,.54,.62,.72) + Math.sin(t*.57+1)*.22 + leave*26,
-      lerp(-29, -13, chase) + Math.sin(t*.33)*.77 - leave*85 - narrow*21,
+      truck.position.x + (3.65*Math.sin(9*p+.7) + Math.sin(t*.4)*.45)*(1-.7*narrow) + leave*30,
+      lerp(15.7, 5.84, chase) + .81*window4(p,.45,.54,.62,.72) + (take === 2 ? 3.4 : 0) + Math.sin(t*.57+1)*.22 + leave*26,
+      lerp(-29, -13, chase) + Math.sin(t*.33)*.77 - leave*70 - narrow*21 - (take === 2 ? 26 : 0),
     );
-    drone.rotation.set(.075 - .15*chase - .12*leave, Math.PI - .51*Math.cos(9*p+.7) + leave*.5, bank, "YXZ");
+    drone.rotation.set(.075 - .15*chase - .12*leave, Math.PI - .51*Math.cos(9*p+.7) - leave*.4, bank, "YXZ");
+    if (take === 0) {
+      // level beside the truck, over the crop
+      const s = p / AIR;
+      drone.position.set(lerp(-13, -9.5, s) + .5*Math.sin(t*.4), 6.4 + .3*Math.sin(t*.57), lerp(-2, 3.5, s) + .6*Math.sin(t*.33));
+      drone.rotation.set(-.02, .06*Math.sin(t*.5), .10*Math.sin(t*.48+1), "YXZ");
+    }
     u.uAir.value.copy(drone.position);
     if (home) u.uAir.value.y = 100;
     drone.visible = !home;
@@ -719,6 +778,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   }
   async function prepareLight() {
     pose(0, 0);
+    if (tabled) u.tNoise.value = (noiseRT = await bakeNoise(renderer)).texture;
     if (process.env.NEXT_PUBLIC_BAKE_LIGHTING !== "1" && await cachedLight()) return;
     if (home) u.uDay.value = .6;
     else {
@@ -771,13 +831,14 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         home ? null : tick(plantField(scene, tier, u, cornGeometry)),
         smoke, loadLocal("combine"),
       ] as const);
+      if (tabled) mapNoise(scene, u.tNoise, "uSun");
       grade.prepare(scene, cam);
       const [[tm, dm, hm, maize, plants, texture, machine]] = await Promise.all([assets, prepareLight()]);
       if (machine) {
         combine = machine.model;
         combine.scale.setScalar(5.85);
         combine.rotation.y = home ? -.94 : -.22;
-        combine.position.set(home ? 13.1 : 6.7, .015, home ? -16 : -82);
+        combine.position.set(home ? 13.1 : -6.7, .015, home ? -16 : -116);
         eachMesh(combine, (mesh,mat) => {
           mesh.castShadow = mesh.receiveShadow = tier.name === "high";
           mat.metalness = .16;
@@ -845,18 +906,17 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           if (mat.map) mat.map.anisotropy = 8;
           if (mat.emissive && mat.emissive.r + mat.emissive.g + mat.emissive.b > 0.01 && !glow.includes(mat)) glow.push(mat);
         });
-      // Lacquer over the pickup's own red, dulled by road dust that climbs from the sills.
+      // Paint that was white once: chalked by the sun, stained blue-grey, lifting off in flakes down
+      // to primer and rust, with road dust climbing from the sills. It hides the model's own red.
       const lacquer = new Map<THREE.Material, THREE.MeshStandardMaterial>();
       eachMesh(truck, (m, mat) => {
         if (mat.name !== "paint" && mat.name !== "chrome") return;
         if (!lacquer.has(mat)) {
-          const next = tier.name === "low" ? mat : mat.name === "paint" ? coated(mat, { clearcoat: 1, clearcoatRoughness: 0.09 }) : coated(mat, { anisotropy: 0.5 });
-          lacquer.set(mat, mat.name === "paint" ? weather(next, "paint", {}, `
-            float low = smoothstep(1.15, .35, vWorld.y), dirt = clamp(low * (.35 + 1.1 * grime(vAt * 2.3, face)) + .35 * smoothstep(.5, .75, grime(vAt * 5.1, face)) * smoothstep(.3, 1., up), 0., .85);
-            float scratch = smoothstep(.93, .97, vn(vec2(vAt.z * 3. + vAt.y * 2., vAt.y * 160.))) * smoothstep(.55, .7, vn(vAt.zy * 2.2)) * .35;
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.30,.215,.14), dirt * .75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.42), scratch);
-            roughnessFactor = mix(roughnessFactor, .95, dirt);`) : weather(next, "chrome", {}, `
-            float film = smoothstep(.9, .3, vWorld.y) * (.3 + .7 * grime(vAt * 3.7, face)) * .6; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.30,.215,.14), film); roughnessFactor = mix(roughnessFactor, .9, film); metalnessFactor *= 1. - film;`));
+          const next = tier.name === "low" || mat.name === "paint" ? mat : coated(mat, { anisotropy: 0.5 });
+          lacquer.set(mat, mat.name === "paint" ? (next.envMapIntensity = .45, weather(next, "old-paint", {}, OLD_PAINT)) : weather(next, "old-chrome", {}, `
+            float film = clamp(smoothstep(1.1, .3, vAt.y) * .5 + .75 * grime(vAt * 3.7, face), 0., .9), pit = smoothstep(.56, .66, grime(vAt * 8., face));
+            diffuseColor.rgb = mix(diffuseColor.rgb * .62, vec3(.23,.175,.12), film * .75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17,.066,.026), pit * .8);
+            roughnessFactor = mix(max(roughnessFactor, .38), .93, max(film, pit)); metalnessFactor *= 1. - max(film * .9, pit);`));
           if (next !== mat) mat.dispose();
         }
         m.material = lacquer.get(mat)!;
@@ -907,6 +967,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       lastS = drive(p);
       pose(0, 0);
       onProgress(.82);
+      if (tabled) mapNoise(scene, u.tNoise, "uSun"); // the plants arrived since
       await grade.warm(scene, cam);
       onProgress(1);
     },
@@ -925,7 +986,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       pointer.step(dt);
       pose(dt, t);
       const open = home ? 1 : 0.75, d = drift(t, 0.005 * open);
-      const shake = (0.00022+.0016*ramp(p,.615,.68)) * u.uWake.value * window4(p, 0.16, 0.24, 0.76, 0.88);
+      const shake = (0.00022+.0016*ramp(p,.58,.64)) * u.uWake.value * window4(p, 0.2, 0.24, 0.84, 0.92);
       rail.apply(cam, p, { x: d.x - pointer.x * 0.02 * open + shake * Math.sin(t * 31), y: d.y - pointer.y * 0.012 * open + shake * Math.sin(t * 37 + 1) });
       if (home) {
         // Dolly from the lane to the porch, the truck passing across the foreground.
@@ -935,18 +996,22 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         cam.lookAt(lerp(0, 1, s), lerp(8.1, 4.1, s), -26);
         cam.updateProjectionMatrix();
       }
-      if (!home && p > .54) {
-        const follow = ramp(p,.54,.62);
+      if (!home && take === 2) {
+        // hangs back a little in the bends, so the furrow curves away beneath us
+        cam.position.x += lerp(truck.position.x, 4.4*Math.sin((13-u.uS.value)*.047) + 1.3*Math.sin((13-u.uS.value)*.021+1), .5);
+        cam.rotateY(.35*Math.atan2(cam.position.x - truck.position.x, 14)*(1-ramp(p,.88,.95)));
+      } else if (!home && p > TURN) {
+        const follow = ramp(p,TURN,.6);
         const turn = clamp(u.uTurnDistance.value/30);
         const lag = 4*turn*(1-turn);
         const narrow = clamp(1.2-cam.aspect);
-        cam.position.x += truck.position.x + lag*(1.9-1.3*narrow);
+        cam.position.x += truck.position.x - lag*(1.9-1.3*narrow);
         cam.position.y += follow*(.65 + .85*lag);
-        cam.rotateY(lag*(.17-.074*narrow));
-        cam.rotateX(-(.13+.056*ramp(p,.67,.8))*follow*(1-ramp(p,.86,.94)));
+        cam.rotateY(-lag*(.17-.074*narrow));
+        cam.rotateX(-.13*follow);
       }
       if (!home && cam.aspect < 1) {
-        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * window4(p, 0.19, 0.3, 0.76, 0.88);
+        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (take === 1 ? ramp(p, AIR, .3) : take === 2 ? 1 - ramp(p, .88, .95) : 0);
         cam.updateMatrixWorld();
       }
       offset(cam, W, H, home ? 0.13 * ramp(shot, 0.5, 0.72) : shift(p));
@@ -958,7 +1023,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         u.uFwd.value.copy(fwd);
         cam.updateMatrixWorld();
         u.uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
-        field?.cull(cam, u.uS.value);
+        field?.cull(cam, u.uS.value, take === 2);
       } else {
         farmVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
         if (!lastFarmVP.equals(farmVP)) {
@@ -975,25 +1040,26 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       g.uMirage!.value = home ? 0.25 : 0.55;
       if (!home) {
         grade.haze(0, cam, warm.set(0, 0.35, 3.2).applyMatrix4(drone.matrixWorld), [2.2, 0.9]);
-        grade.haze(1, cam, warm.set(truck.position.x-.76,.37,2.6), [.56,.34*u.uWake.value]);
+        grade.haze(1, cam, warm.set(truck.position.x-.76,.37,2.6*u.uDir.value), [.56,.34*u.uWake.value]);
       }
       grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02, home ? 0.045 : 0.03);
       g.uHalation!.value = home ? 0.1 : 0.05;
       g.uFade!.value = 0;
-      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value));
+      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0);
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
       g.uVignette!.value = lerp(0.18, 0.29, open);
-      g.uSat!.value = home ? 1 : 0.94;
+      g.uSat!.value = home ? 1 : take === 1 ? .94 : .80; // the two high shots are duller, as from a drone
       g.uGrain!.value = 0.006;
       (g.uGain!.value as THREE.Color).setRGB(1.0, 0.99, home ? 0.955 : 1.0);
       g.uFocus!.value = Math.max(2, cam.position.distanceTo(truck.position) - 2.3);
       if (home) g.uFocus!.value = cam.position.distanceTo(house.position);
-      g.uAperture!.value = home ? 0.12 : 0.16 * window4(p, 0.22, 0.28, 0.6, 0.66);
+      g.uAperture!.value = home ? 0.12 : 0.16 * window4(p, 0.22, 0.28, 0.56, 0.62);
       grade.render(scene, cam, t);
     },
     dispose() {
       pointer.dispose();
       airRT?.dispose();
+      noiseRT?.dispose();
       retire(renderer, cornMat);
       grade.dispose();
       disposeAll(renderer, scene);

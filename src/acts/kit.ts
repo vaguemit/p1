@@ -258,7 +258,26 @@ const gradeFrag = /* glsl */ `
     return s / w;
   }
   float coc(float z){ return clamp(abs(z - uFocus) / z * uAperture, 0., 1.); }
-  #ifdef FOG
+  #ifdef AIRMAP
+  uniform sampler2D tMist;
+  // Fog was marched at half size. Blend the nearest texels by place, and only across the same surface.
+  // Past 170 m the march has ended, so everything further counts as one depth.
+  vec4 airAt(vec2 uv, float z){
+    vec2 size = vec2(textureSize(tMist, 0)), q = uv * size - .5, f = fract(q); vec4 s = vec4(0.); float w = 0.;
+    z = min(z, 170.); float inv = 1. / (z * .06 + .15);
+    #pragma unroll_loop_start
+    for ( int i = 0; i < 4; i ++ ) {
+      {
+        vec2 o = vec2(UNROLLED_LOOP_INDEX & 1, UNROLLED_LOOP_INDEX >> 1), p = (floor(q) + o + .5) / size, m = mix(1. - f, f, o);
+        float k = (m.x * m.y + .02) * (.004 + max(0., 1. - abs(min(viewZ(p), 170.) - z) * inv));
+        s += sampleRT(tMist, p) * k;
+        w += k;
+      }
+    }
+    #pragma unroll_loop_end
+    return s / w;
+  }
+  #elif defined(FOG)
     FOGCODE
   #endif
   void main(){
@@ -297,7 +316,12 @@ const gradeFrag = /* glsl */ `
       c += c / (dot(c, vec3(.3, .6, .1)) + .12) * n.rgb * uBounce;
     }
     #ifdef FOG
-      vec4 air = volume(at, all(equal(wob,vec2(0.))) ? zv : viewZ(at), hash(gl_FragCoord.xy + fract(uTime) * 61.));
+      float za = all(equal(wob,vec2(0.))) ? zv : viewZ(at);
+      #ifdef AIRMAP
+      vec4 air = airAt(at, za);
+      #else
+      vec4 air = volume(at, za, hash(gl_FragCoord.xy + fract(uTime) * 61.));
+      #endif
       c = c * air.a + air.rgb;
     #endif
     if (uStreak > .001) {
@@ -375,6 +399,17 @@ const nearFrag = /* glsl */ `
     gl_FragColor = vec4(light / float(TAPS) * fade, mix(1., open, fade));
   }`;
 
+/** The same fog march at half size, for graphics built into the processor. */
+const airFrag = /* glsl */ `
+  uniform sampler2D tDepth; uniform float uTime, uNear, uFar; varying vec2 vUv;
+  FOGCODE
+  void main(){
+    float d = textureLod(tDepth, vUv, 0.).x, z = uNear * uFar / (uFar - d * (uFar - uNear));
+    // evenly spread offsets: four neighbours together sample the ray at four depths
+    float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(floor(uTime * 60.), 64.), vec2(.06711056, .00583715))));
+    gl_FragColor = volume(vUv, z, j);
+  }`;
+
 /** HDR render, bloom, optional depth of field, then one filmic grade. */
 const spot = new THREE.Vector3(), vp = new THREE.Matrix4();
 // A renderer lives across chapter changes. Hand its largest allocations
@@ -391,6 +426,7 @@ export class Grade {
   private flat: FullScreenQuad | null = null;
   private gather: { rt: THREE.WebGLRenderTarget; quad: FullScreenQuad; u: Record<string, THREE.IUniform> } | null = null;
   private fog: boolean;
+  private air: { rt: THREE.WebGLRenderTarget; quad: FullScreenQuad } | null = null;
   private was = { vp: new THREE.Matrix4(), t: -1, bodies: [new THREE.Matrix4(), new THREE.Matrix4()] };
   /** Direction to the sun in the world, for short shadows cast from the depth buffer. */
   sun: THREE.Vector3 | null = null;
@@ -500,9 +536,18 @@ export class Grade {
         `);
       }
     }
+    if (fog && combined) {
+      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      this.air = { rt, quad: new FullScreenQuad(new THREE.ShaderMaterial({
+        uniforms: { ...fog.uniforms, tDepth: this.u.tDepth!, uTime: this.u.uTime!, uNear: this.u.uNear!, uFar: this.u.uFar! },
+        vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
+        fragmentShader: airFrag.replace("FOGCODE", () => fog.glsl), depthTest: false, depthWrite: false, toneMapped: false,
+      })) };
+      this.u.tMist = { value: rt.texture };
+    }
     const mat = new THREE.ShaderMaterial({
       uniforms: fog ? Object.assign(this.u, fog.uniforms) : this.u,
-      defines: { ...(combined ? { COMBINED_GLOW: "" } : {}), SMEAR: tier.name === "high" ? 9 : 6, ...(tier.dof ? { DOF: "" } : {}), ...(fog ? { FOG: "" } : {}) },
+      defines: { ...(combined ? { COMBINED_GLOW: "" } : {}), SMEAR: tier.name === "high" ? 9 : 6, ...(tier.dof ? { DOF: "" } : {}), ...(fog ? { FOG: "" } : {}), ...(this.air ? { AIRMAP: "" } : {}) },
       vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
       fragmentShader: gradeFrag.replace("FOGCODE", () => fog?.glsl ?? ""),
       depthTest: false,
@@ -559,7 +604,7 @@ export class Grade {
       return s;
     };
     const b = this.bloom as unknown as { materialHighPassFilter: THREE.Material; separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material };
-    this.compileHDR(sheet([b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, this.gather!.quad.material as THREE.Material]), cam);
+    this.compileHDR(sheet([b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, this.gather!.quad.material as THREE.Material, ...(this.air ? [this.air.quad.material as THREE.Material] : [])]), cam);
     r.setRenderTarget(null);
     r.compile(sheet([this.quad.material as THREE.Material]), cam);
   }
@@ -580,6 +625,7 @@ export class Grade {
     this.bloom.setSize(Math.round((w * d) / 2), Math.round((h * d) / 2));
     (this.u.uRes!.value as THREE.Vector2).set(w * d, h * d);
     this.gather?.rt.setSize(Math.round((w * d) / 2), Math.round((h * d) / 2));
+    this.air?.rt.setSize(Math.round((w * d) / 2), Math.round((h * d) / 2));
     (this.gather?.u.uRes!.value as THREE.Vector2 | undefined)?.set(w * d, h * d);
   }
 
@@ -622,6 +668,9 @@ export class Grade {
     });
   }
 
+  /** The next frame starts a new shot: nothing smears from the last one. */
+  cut() { this.was.t = -1; }
+
   render(scene: THREE.Scene, cam: THREE.PerspectiveCamera, t: number) {
     const { r } = this;
     if (!this.tier.post) {
@@ -661,6 +710,10 @@ export class Grade {
       r.setRenderTarget(rt);
       quad.render(r);
     }
+    if (this.air) {
+      r.setRenderTarget(this.air.rt);
+      this.air.quad.render(r);
+    }
     r.setRenderTarget(null);
     this.quad.render(r);
     r.autoClear = clear;
@@ -692,6 +745,11 @@ export class Grade {
       this.gather?.rt.dispose();
       this.rt.dispose();
       this.bloom.dispose();
+    }
+    if (this.air) {
+      retire(this.r, this.air.quad.material as THREE.Material);
+      this.air.quad.dispose();
+      this.air.rt.dispose();
     }
     this.black.dispose();
     retire(this.r, this.quad.material as THREE.Material);
@@ -911,6 +969,35 @@ export const NOISE = /* glsl */ `
     return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
   float fbm(vec2 p){ float a = .5, s = 0.; for (int i = 0; i < OCT; i++){ s += a * vn(p); p = mat2(1.6,1.2,-1.2,1.6) * p + 17.3; a *= .5; } return s; }
 `;
+
+/**
+ * The same vn() read from a table of its own lattice values. One texture fetch replaces four hashes,
+ * which integrated and phone graphics feel. The pattern repeats after 1024 cells.
+ */
+const NOISE_MAP = NOISE.replace(/float vn\(vec2 p\)\{[\s\S]*?f\.y\); \}/, `uniform sampler2D tNoise;
+  float vn(vec2 p){ vec2 i = floor(p), f = p - i; f = f*f*f*(f*(f*6.-15.)+10.); return textureLod(tNoise, (i + f + .5) / 1024., 0.).r; }`);
+export const mapped = (glsl: string) => glsl.replace(NOISE, () => NOISE_MAP);
+
+export async function bakeNoise(r: THREE.WebGLRenderer) {
+  const rt = new THREE.WebGLRenderTarget(1024, 1024, { type: THREE.HalfFloatType, format: THREE.RedFormat, depthBuffer: false, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    depthTest: false, toneMapped: false, vertexShader: "void main(){ gl_Position = vec4(position.xy, 0., 1.); }",
+    fragmentShader: `#define OCT 1\n${NOISE} void main(){ gl_FragColor = vec4(h21(floor(gl_FragCoord.xy)), 0., 0., 1.); }`,
+  }));
+  quad.frustumCulled = false;
+  await bake(r, rt, quad);
+  return rt;
+}
+
+/** Let every shader in a scene that carries these uniforms read its noise from the table. */
+export function mapNoise(root: THREE.Object3D, tNoise: THREE.IUniform, has: string) {
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+    if (!m?.isShaderMaterial || m.side === THREE.BackSide /* the sky keeps its own clouds */ || !(has in m.uniforms) || !m.fragmentShader.includes(NOISE)) return;
+    m.fragmentShader = mapped(m.fragmentShader);
+    m.uniforms.tNoise = tNoise;
+  });
+}
 
 /** Pointer position, eased, for a slight parallax. */
 export class Pointer {

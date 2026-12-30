@@ -2,7 +2,8 @@
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { SMOKE, loadSmoke, punch, shake, weather } from "./effects";
-import { Grade, NOISE, Pointer, Rail, STARS, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, warmUp, window4 } from "./kit";
+import { loadRanger } from "./ranger";
+import { Grade, NOISE, Pointer, Rail, STARS, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, offset, ramp, retire, rng, steps, warmUp, window4 } from "./kit";
 
 const FLOOR = -0.45;
 
@@ -212,7 +213,7 @@ export const createWater: ActFactory = (canvas, tier) => {
         float slope = .0035 + .011 * smoothstep(.02, 1.2, lod) + .006 * uStorm;
         float facet = exp((nh2 - 1.) / (nh2 * slope)) / (3.14159 * slope * nh2 * nh2);
         float Fs = .02 + .98 * pow(1. - max(dot(Hs, uSun), 0.), 5.);
-        c += vec3(1.,.85,.62) * min(facet * Fs * .25 / max(max(dot(-V, N), 0.) + uSun.y, .12), 4.) * (1. - uStorm * .8);
+        c += vec3(1.,.85,.62) * min(facet * Fs * .25 / max(max(dot(-V, N), 0.) + uSun.y, .12), 1.5) * (1. - uStorm * .8);
         // Light that entered the back of a ripple and leaves through its crest.
         c += vec3(.030,.085,.075) * smoothstep(.0, .07, h0) * pow(max(dot(V, uSun), 0.), 3.) * (1. - F) * (1. - uStorm * .6);
         // foam: collars round legs, wind lace, and the ring blown out by the engines
@@ -378,12 +379,10 @@ ${NOISE}
   const part: Record<string, THREE.Object3D> = {};
   const rest: Record<string, THREE.Vector3> = {};
   const lamps: THREE.MeshStandardMaterial[] = [];
-  const beacons: THREE.MeshStandardMaterial[] = [];
-  const flames: THREE.MeshStandardMaterial[] = [];
   const visor: THREE.MeshStandardMaterial[] = [];
   const plumes: THREE.Mesh[] = [];
   const panels: THREE.Bone[] = [];
-  const feet = [[0, 2.35], [-2, -1.15], [2, -1.15]];
+  const feet = [[-3, 0.75], [3, 0.75], [0, -5.2]];
 
   const plumeMat = new THREE.ShaderMaterial({
     transparent: true,
@@ -401,7 +400,15 @@ ${NOISE}
   const uDry = { value: 1 };
   async function load(onProgress: (f: number) => void) {
     const assets = Promise.all([
-      loadModel("probe"),
+      // Spray runs down the hull in threads, the waterline stays soaked, and the sea throws its light net up underneath.
+      loadRanger(tier, { name: "ranger-sea", uniforms: { uT: shared.uT, uStorm: shared.uStorm, uDry }, body: `
+        float low = smoothstep(1.3, .1, vWorld.y), run = fbm(vec2(vAt.z * 5. + fbm(vAt.xz * 3.) * 1.4, vAt.y * 1.6 + abs(vAt.x) * .8 + uT * .10)), bead = vn(vec2(vAt.z * 21., vAt.y * 9. + uT * .55));
+        float tone = grime(vAt * 1.1, face); diffuseColor.rgb *= .80 + .24 * tone;
+        float wet = clamp(max(low, (.35 + .45 * uStorm) * smoothstep(.44, .66, run) + smoothstep(.35, .9, up) * .55), 0., 1.) * uDry;
+        diffuseColor.rgb *= 1. - .42 * wet; roughnessFactor = mix(roughnessFactor, .09, wet * .9);
+        normal = rough3(normal, wet * (.0025 * bead + .004 * run));
+        vec2 b = vWorld.xz * 1.9; float net = pow(1. - abs(vn(b + uT * .5) - vn(b * 1.13 - uT * .43 + 9.)), 11.);
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(.62, .70, .62) * net * smoothstep(.25, -.7, up) * smoothstep(5., .3, vWorld.y) * (1. - .75 * uStorm);` }),
       loadLocal("tars", "companion"),
       loadSmoke(),
     ] as const);
@@ -416,7 +423,7 @@ ${NOISE}
     envScene.add(envDome);
     grade.preparePost(cam);
     grade.compileHDR(skyScene, ortho);
-    const [[a, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene)]);
+    const [[{ model: a, legs }, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene)]);
     envDome.geometry.dispose();
     retire(renderer, envDome.material as THREE.Material);
     shared.tSmoke.value = smoke;
@@ -436,6 +443,7 @@ ${NOISE}
         panels.push(joint);
       }
     }
+    a.position.y = FLOOR; // it stands on the sea bed
     probe.add(a);
     buddy.add(b);
     for (const g of [a, b])
@@ -445,31 +453,17 @@ ${NOISE}
           rest[o.name] = o.position.clone();
         }
       });
+    part.body = a.getObjectByName("ranger_body")!;
+    rest.body = part.body.position.clone();
+    if (legs) part.legs = legs;
     eachMesh(probe, (m, mat) => {
       m.castShadow = m.receiveShadow = tier.name === "high";
       if (mat.map) mat.map.anisotropy = 8;
       mat.envMapIntensity = 1;
-      if (mat.name === "lamp") lamps.push(mat);
-      if (mat.name === "beacon") beacons.push(mat);
-      if (mat.name === "flame") flames.push(mat);
-      if (mat.name === "lens") {
-        mat.transparent = true;
-        mat.opacity = 0.2;
-        mat.depthWrite = false;
-        mat.roughness = 0.03;
-        mat.envMapIntensity = 2.5;
-        m.castShadow = false;
+      if (mat.name === "glass") {
+        mat.emissive.set(0xff9a48);
+        lamps.push(mat);
       }
-      if (mat.name === "glass") mat.envMapIntensity = 1.6;
-      // Spray runs down the hull in threads, the waterline stays soaked, and the sea throws its light net up underneath.
-      if (mat.name === "probe_mat") weather(mat, "probe-sea", { uT: shared.uT, uStorm: shared.uStorm, uDry }, `
-        float turn = atan(vAt.x, vAt.z), low = smoothstep(1.7, .1, vWorld.y);
-        float run = fbm(vec2(turn * 13. + fbm(vAt.xz * 3.) * 1.4, vAt.y * 1.3 + uT * .10)), bead = vn(vec2(turn * 46., vAt.y * 9. + uT * .55));
-        float wet = clamp(max(low, (.35 + .45 * uStorm) * smoothstep(.44, .66, run) + smoothstep(.35, .9, up) * .55), 0., 1.) * uDry;
-        diffuseColor.rgb *= 1. - .42 * wet; roughnessFactor = mix(roughnessFactor, .09, wet * .9);
-        normal = rough3(normal, wet * (.0025 * bead + .004 * run));
-        vec2 b = vWorld.xz * 1.9; float net = pow(1. - abs(vn(b + uT * .5) - vn(b * 1.13 - uT * .43 + 9.)), 11.);
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(.62, .70, .62) * net * smoothstep(.25, -.7, up) * smoothstep(5., .3, vWorld.y) * (1. - .75 * uStorm);`);
     });
     eachMesh(buddy, (m, mat) => {
       m.castShadow = m.receiveShadow = tier.name === "high";
@@ -485,13 +479,12 @@ ${NOISE}
       }
     });
     // exhaust cones: open end down
-    const cone = new THREE.CylinderGeometry(0.34, 0.95, 5.5, 24, 1, true);
-    cone.translate(0, -2.75, 0);
-    for (const tag of ["pod_L", "pod_R"]) {
+    const cone = new THREE.CylinderGeometry(0.26, 0.8, 4.6, 24, 1, true);
+    cone.translate(0, -2.3, 0);
+    for (const [x, z] of [[-1.25, -3.9], [1.25, -3.9], [-0.95, 2.4], [0.95, 2.4]] as const) {
       const c = new THREE.Mesh(cone, plumeMat);
-      c.position.set(0, 0, -1.3);
-      c.rotation.x = Math.PI / 2;
-      part[tag]?.add(c);
+      c.position.set(x, 0.62, z);
+      part.body.add(c);
       plumes.push(c);
     }
     pose(0, 0);
@@ -521,7 +514,7 @@ ${NOISE}
     { p: 1.0, pos: [2, 150, 34], at: [0, 172, 0], fov: 40 },
   ]);
   const shift = steps([
-    [0, 0], [0.09, 0], [0.13, 0.17], [0.28, 0.17], [0.34, -0.17], [0.48, -0.17], [0.53, 0.17], [0.67, 0.17], [0.73, -0.15], [0.86, -0.15], [0.9, 0], [1, 0],
+    [0, 0], [0.09, 0], [0.13, 0.17], [0.28, 0.17], [0.34, -0.17], [0.48, -0.17], [0.56, 0], [0.66, 0], [0.73, -0.15], [0.86, -0.15], [0.9, 0], [1, 0],
   ]);
 
   // ---------- acting ----------
@@ -538,14 +531,14 @@ ${NOISE}
       return x;
     };
   };
-  const sYaw = spring(26, 5.2), sTilt = spring(38, 5.6), sLean = spring(18, 5), sDip = spring(30, 6.5), sHead = spring(24, 6);
+  const sYaw = spring(26, 5.2), sTilt = spring(38, 5.6), sLean = spring(18, 5), sDip = spring(30, 6.5);
 
   // The companion is a compass-gait walker: one foot is always pinned to the sea bed, so it cannot slide.
   const HIP = 1.42, HALF = 0.455, A = 0.27, STEP = 2 * HIP * Math.sin(A);
   const path = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(14, 0, 9), new THREE.Vector3(9, 0, 8), new THREE.Vector3(4, 0, 7.2), new THREE.Vector3(-0.5, 0, 6.95),
-    new THREE.Vector3(-4, 0, 4.8), new THREE.Vector3(-5.2, 0, 1), new THREE.Vector3(-4.1, 0, -3.8),
-    new THREE.Vector3(-3.1, 0, -6.6), new THREE.Vector3(1, 0, -6.8),
+    new THREE.Vector3(14, 0, 9), new THREE.Vector3(9, 0, 8.6), new THREE.Vector3(4, 0, 8.4), new THREE.Vector3(-0.5, 0, 8.3),
+    new THREE.Vector3(-4.6, 0, 5.4), new THREE.Vector3(-5.4, 0, 1), new THREE.Vector3(-4.9, 0, -4.2),
+    new THREE.Vector3(-3.7, 0, -7.9), new THREE.Vector3(1, 0, -8.6),
   ], false, "centripetal");
   const LEN = path.getLength();
   const STEPS = Math.floor(LEN / STEP) - 1;
@@ -553,7 +546,7 @@ ${NOISE}
   const PAUSE = (() => {
     let best = 0, near = 1e9;
     for (let i = 0; i <= STEPS; i++) {
-      const q = path.getPointAt(clamp((i * STEP) / LEN)), d = Math.hypot(q.x + 5.2, q.z - 1);
+      const q = path.getPointAt(clamp((i * STEP) / LEN)), d = Math.hypot(q.x + 5.4, q.z - 1);
       if (d < near) (near = d), (best = i);
     }
     return best;
@@ -678,17 +671,11 @@ ${NOISE}
       body.rotation.x = lean + Math.sin(t * 0.7) * 0.004;
       body.rotation.z = Math.sin(t * 0.52 + 1) * 0.005 + go * Math.sin(t * 9) * 0.004 * (1 - rise);
     }
-    for (const k of ["foot_F", "foot_L", "foot_R"]) {
-      const o = part[k], q = rest[k];
-      if (o && q) o.position.y = q.y + ramp(rise, 0.1, 0.5) * 0.78;
-    }
-    for (const k of ["pod_L", "pod_R"]) {
-      const o = part[k];
-      if (o) o.rotation.x = -(Math.PI / 2) * ramp(p, 0.83, 0.878);
-    }
-    if (part.eye) {
-      const h = sHead(follow * clamp(toBuddy, -0.6, 0.6) * 0.3, dt);
-      part.eye.rotation.y = h;
+    if (part.legs) {
+      // drawn up into the hull once it is clear of the water
+      const up = ramp(rise, 0.12, 0.5);
+      part.legs.position.y = up * 0.75;
+      part.legs.visible = up < 1;
     }
     feet.forEach(([x, z], i) => src[i]!.set(x!, z!, (0.5 + brace) * (1 - ramp(rise, 0.02, 0.12)), 0.13));
 
@@ -696,12 +683,10 @@ ${NOISE}
     const st = p > 0.115 && p < 0.16 ? (Math.sin(t * 34) * Math.sin(t * 13.7) > -0.15 ? 1 : 0.12) : 1;
     const target = wake * st * (1 + dread * 0.7);
     lampLevel += (target - lampLevel) * (1 - Math.exp(-dt * 22));
-    for (const m of lamps) m.emissiveIntensity = 0.15 + lampLevel * 5.2;
+    for (const m of lamps) m.emissiveIntensity = lampLevel * 0.55;
     for (const m of visor) m.emissiveIntensity = 2.6 + Math.sin(t * 2.1) * 0.35 + dread * 1.6;
-    for (const m of beacons) m.emissiveIntensity = 0.2 + 5 * Math.pow(Math.max(0, Math.sin(t * 2.4)), 24) * wake;
-    for (const m of flames) m.emissiveIntensity = go * 9;
-    lamp.position.set(0, 1.75 + lift, 5.2);
-    lamp.intensity = lampLevel * 9;
+    lamp.position.set(0, 2.4 + lift, 1.6);
+    lamp.intensity = lampLevel * 3;
     burn.position.set(0, 0.2 + lift, 0);
     burn.intensity = go * 150;
     plumes.forEach((c) => {
@@ -714,7 +699,7 @@ ${NOISE}
   }
 
   const hot = new THREE.Vector3();
-  grade.movers = [{ body: probe, r: 7 }];
+  grade.movers = [{ body: probe, r: 8 }];
   grade.reach = 0.6;
   grade.sun = shared.uSun.value;
   let W = 1, H = 1, tick = 0;
@@ -777,8 +762,8 @@ ${NOISE}
       const portrait = clamp((1 - cam.aspect) / 0.5);
       if (portrait > 0) {
         const follow = portrait * window4(p, 0.31, 0.385, 0.49, 0.59);
-        const target = v1.set(0,1.4,0).lerp(buddyPos,.48).applyMatrix4(cam.matrixWorldInverse);
-        cam.translateZ(12 * follow);
+        const target = v1.set(0,1.4,0).lerp(buddyPos,.38).applyMatrix4(cam.matrixWorldInverse);
+        cam.translateZ(19 * follow + 7 * portrait * window4(p, 0.08, 0.16, 0.31, 0.385));
         cam.rotateY(-Math.atan2(target.x, Math.max(1, -target.z)) * follow * .93);
         cam.fov += 10 * portrait * window4(p, 0.08, 0.16, 0.51, 0.66);
       }
@@ -788,9 +773,9 @@ ${NOISE}
       cam.rotateX(s.y);
       punch(cam, 3 * window4(p, 0.885, 0.905, 0.915, 0.95), s.roll);
       cam.updateMatrixWorld();
-      offset(cam, W, H, shift(p) - (cam.aspect > 1.1 ? .033 * window4(p,.32,.37,.48,.52) : 0));
-      grade.haze(0, cam, hot.set(-2.9, probe.position.y - 0.6, 0), [2.6, shared.uEngine.value * 1.6]);
-      grade.haze(1, cam, hot.set(2.9, probe.position.y - 0.6, 0), [2.6, shared.uEngine.value * 1.6]);
+      offset(cam, W, H, shift(p) - (cam.aspect > 1.1 ? -.045 * window4(p,.32,.37,.48,.52) : 0));
+      grade.haze(0, cam, hot.set(0, probe.position.y - 0.6, -3.9), [3.0, shared.uEngine.value * 1.6]);
+      grade.haze(1, cam, hot.set(0, probe.position.y - 0.6, 2.4), [3.0, shared.uEngine.value * 1.6]);
       grade.shine(cam, shared.uSun.value, 0.02 * (1 - shared.uStorm.value), 0.02 * (1 - shared.uStorm.value));
       sea.position.set(cam.position.x, 0, cam.position.z);
       sea.visible = p < 0.965;
