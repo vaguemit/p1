@@ -718,7 +718,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const turn = take === 1 && !home ? drive(p) - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
     if (combine && !home) {
-      if (take === 0) combine.position.set(lerp(-64, -36, 1 - ramp(W/H,.5,1.45)), .015, u.uCross.value - 3.2); // far off, at the end of its own track
+      if (take === 0) combine.position.set(lerp(-84, -36, 1 - ramp(W/H,.5,1.45)), lerp(1.5, .015, 1 - ramp(W/H,.5,1.45)), u.uCross.value - 3.2); // far off, at the end of its own track, where the ground has risen
       else combine.position.set(-6.7, .015, S - 116);
       combine.rotation.y = take === 0 ? 1.4 : .22;
       combine.visible = take < 2 && combine.position.z < 12;
@@ -1131,7 +1131,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02, home ? 0.045 : 0.03);
       g.uHalation!.value = home ? 0.1 : 0.05;
       g.uFade!.value = 0;
-      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (view === FURROW ? .43 * (1 - ramp(p, .89, .97)) : view === 0 && !home ? .2 : 0);
+      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (view === FURROW ? .53 * (1 - ramp(p, .89, .97)) : view === 0 && !home ? .2 : 0);
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
       g.uVignette!.value = lerp(0.18, 0.29, open);
       g.uSat!.value = home ? 1 : take === 1 ? .94 : .80; // the two high shots are duller, as from a drone
