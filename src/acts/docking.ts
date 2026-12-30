@@ -78,15 +78,52 @@ export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Grou
     side.add(bolts);
     rig.add(side);
   }
-  const joint = (name:string) => suit?.getObjectByName(name);
-  const limbs = [-1,1].map(side => ({
-    side, shoulder:joint("Shoulder"+side), elbow:joint("Elbow"+side),
-    hip:joint("Hip"+side), knee:joint("Knee"+side),
-  }));
-  const helmet = joint("Helmet");
-  if (suit) {
-    suit.scale.setScalar(1.72);
-    suit.rotation.set(.12,-.86,-.23,"YXZ");
+  // A service gantry is bolted to the back of the left collar. Keep
+  // it outside the contact plane for the entire closing manoeuvre.
+  const deck = new THREE.Group();
+  const walk = suit?.animations.find(clip => clip.name === "MagneticWalk");
+  const mixer = suit && walk ? new THREE.AnimationMixer(suit) : undefined;
+  const visor = suit?.getObjectByName("Helmet");
+  const headPose = new THREE.Quaternion();
+  const bootShade = new THREE.Group();
+  const scale = 1.72;
+  const cycles = 4, stride = .4, travel = cycles * stride * scale;
+  if (suit && mixer && walk) {
+    mixer.clipAction(walk).play();
+    rig.add(deck);
+    deck.rotation.y = -.34;
+    type XYZ = [number,number,number];
+    const part = (size:XYZ, at:XYZ, mat:THREE.Material) => {
+      const beam = new THREE.Mesh(new THREE.BoxGeometry(...size),mat);
+      beam.position.set(...at);
+      deck.add(beam);
+    };
+    const mid = travel/2, length = travel+1.14;
+    part([length,.12,.86],[mid,-.06,0],shell);
+    for (const side of [-1,1]) {
+      part([length,.055,.06],[mid,-.024,side*.43],seal);
+      part([length,.012,.018],[mid,-.017,side*.463],beacon);
+    }
+    const slats = new THREE.InstancedMesh(new THREE.BoxGeometry(.012,.004,.79),seal,28);
+    for (let i=0; i<slats.count; i++)
+      slats.setMatrixAt(i,new THREE.Matrix4().makeTranslation(mid+length*((i+.5)/slats.count-.5),0,0));
+    deck.add(slats);
+    // Brace the inner end back to the cylindrical hull.
+    for (const x of [.68,travel-.18]) {
+      const support = new THREE.Mesh(new THREE.BoxGeometry(.2,.26,4.2),seal);
+      support.position.set(x,-.23,2);
+      support.rotation.y = .34;
+      deck.add(support);
+    }
+    const shade = new THREE.Mesh(new THREE.PlaneGeometry(.94,.72),new THREE.ShaderMaterial({
+      transparent:true,depthWrite:false,
+      vertexShader:"varying vec2 v; void main(){v=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+      fragmentShader:"varying vec2 v; void main(){gl_FragColor=vec4(0.,0.,0.,.62*pow(max(0.,1.-dot(v,v)),2.));}",
+    }));
+    shade.rotation.x = -Math.PI/2;
+    bootShade.add(shade);
+    deck.add(bootShade);
+    suit.scale.setScalar(scale);
     eachMesh(suit, (mesh,mat) => {
       mesh.frustumCulled = false;
       const surface = coated(mat,{clearcoat:.12,clearcoatRoughness:.2,anisotropy:.14});
@@ -100,6 +137,9 @@ export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Grou
         metalnessFactor = .35*(1.-fabric);
         normal = rough3(normal,.00065*seam*fabric);`);
     });
+    deck.add(suit);
+  } else if (suit) {
+    suit.visible = false;
     rig.add(suit);
   }
   scene.add(rig);
@@ -116,16 +156,18 @@ export function docking(scene: THREE.Scene, port: THREE.Group, suit?: THREE.Grou
     right.quaternion.multiply(roll);
     for (const rim of rims) if (rim) rim.position.y = -.094*lock;
     beacon.emissive.setHex(lock>.96?0x52eac1:0xff761b);
-    if (suit) {
-      suit.rotation.y = -.86-.42*align+.048*Math.sin(time*.43);
-      suit.position.set(-1.3+.55*align,.47+.06*Math.sin(time*.46),-2.7-1.1*contact);
-      if (helmet) helmet.rotation.y = .23+.26*contact;
-      for (const {side,shoulder,elbow,hip,knee} of limbs) {
-        const drift = .06*Math.sin(time*.75+side);
-        if (shoulder) shoulder.rotation.x = side*(.87+drift-.32*align);
-        if (elbow) elbow.rotation.y = side*(.81+drift+.3*contact);
-        if (hip) hip.rotation.z = .32+side*.19+drift;
-        if (knee) knee.rotation.z = -.61+side*.16-drift;
+    if (rig.visible && suit && walk && mixer) {
+      const step = ramp(p,.613,.956);
+      deck.position.set(left.position.x-3.26,.79,-4.19);
+      // Match the baked stance velocity in both scroll directions. Sampling
+      // absolute time keeps jumps, reverse scrubs and re-entry deterministic.
+      if (visor) visor.quaternion.copy(headPose);
+      mixer.setTime((cycles*step+.03)*walk.duration);
+      suit.position.x = travel*step;
+      bootShade.position.set(suit.position.x+.11,.004,0);
+      if (visor) {
+        headPose.copy(visor.quaternion);
+        visor.rotateY(.18*align+.16*lock+.045*Math.sin(time*.86));
       }
     }
   };
