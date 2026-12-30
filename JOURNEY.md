@@ -1,5 +1,7 @@
 # Local journey review
 
+> 30 December: the astronaut walk and the extracted-map Saturn were replaced. For the current docking shot and Saturn model, see [the cinematic notes](qa/CINEMATIC.md#docking-and-saturn-30-december).
+
 Use [the preview](http://127.0.0.1:3215/) or [debug controls](http://127.0.0.1:3215/?debug=1&motion=1). The preview uses MIT_PREVIEW=1 for its separate Next.js build. The existing app on 3210 keeps its original build. The debug panel shows the selected tier, canvas resolution, frame rate, mean frame interval, rolling 95th percentile over up to 120 intervals, scroll position and loaded models. Frame intervals measure browser animation callbacks. They cannot certify GPU render time or frame pacing on another device.
 
 The slider moves within the active scene. Use the chapter controls to change scenes. Add `freeze=1` to tie the Three.js animation clock to scroll progress for shot inspection. The black hole retains its own renderer and clock.
@@ -53,7 +55,7 @@ Written 29 Dec 2026. Replaces the scene order in PLAN.md. Nothing below is built
 | 3 | **Launch** | Dusk. Ignition, smoke, the rocket climbs until the sky goes black | Work experience | New. Saturn V model, smoke and fire in code |
 | 4 | **Endurance** | Silence. The ring turns above Earth | Skills, short version | New. Endurance model |
 | 5 | **Wormhole** | A glass sphere showing another galaxy. We fall through it | None: a pure visual moment | New. All code, no model |
-| 6 | **Water planet** | The Ranger lands, TARS wades, the wave rises, a fast escape | AegisPath, GhostDesk | Built. Swap in the Ranger and TARS |
+| 6 | **Water planet** | The Ranger lands, TARS wades, the wave rises, a fast escape | AegisPath | Built. Swap in the Ranger and TARS |
 | 7 | **Ice planet** | The Ranger flies low between frozen ridges and lands | Sentinel, AlgoAtlas | New. Glacier terrain, snow and cloud in code |
 | 8 | **Black hole** | Your live simulation, Endurance beside it. We fall in | The BlackHole engine | Built. Swap in the Endurance |
 | 9 | **Tesseract** | Falling through the light corridor | None | Built |
