@@ -1,8 +1,10 @@
 import * as THREE from "three";
-import { docking, saturn } from "./docking";
-import { weather } from "./effects";
+import { docking } from "./docking";
+import { HULL, loadEndurance, passage } from "./endurance";
+import { loadRanger } from "./ranger";
+import { AHEAD, CUT, FREE, separation } from "./separation";
 import type { ActFactory } from "@/stage/types";
-import { Grade, NOISE, disposeAll, eachMesh, lerp, loadTexture, loadLocal, bake, makeRenderer, ramp } from "./kit";
+import { Grade, NOISE, STARS, disposeAll, eachMesh, lightFrom, loadLocal, bake, makeRenderer, ramp } from "./kit";
 
 // Film plane coordinates in units of focal length. Keeping the star grid in
 // angular space lets the camera roll without resampling a low-res sky map.
@@ -22,30 +24,31 @@ const sky = /* glsl */ `
     return smoothstep(.89,1.,seed) * exp(-dot(delta,delta)/(width*width))
            * min(1.,.006/(width*width)) * (1.+5.*pow(seed,65.));
   }
-  vec3 night(vec2 q) {
-    float light = .36*stars(q*44.) + .14*stars(q*115.);
-    return vec3(.0012,.0019,.0035) + vec3(.79,.9,1.) * light;
-  }
 `;
 
-// Ray/sphere intersection for the horizon. The ocean highlights, grazing
-// atmospheric path and cloud sheet all use the same surface normal.
+/** Where the sun stands in the orbit and docking shots. */
+const SUN = new THREE.Vector3(-.62,.50,-.55).normalize();
+
+// Earth fixed beneath the craft, so it moves past properly as the camera turns.
+// The ocean highlights, grazing atmospheric path and cloud sheet all use the same surface normal.
 const horizon = /* glsl */ `
+  uniform mat3 look;
+  uniform vec3 sun;
+  vec3 night(vec3 d) { return vec3(.0012,.0019,.0035) + vec3(.79,.9,1.)*(.55*star(d,58.) + .30*star(d.zxy,121.)); }
   vec3 landscape(vec2 uv) {
-    vec2 q = turn(.21-.33*progress) * uv;
-    vec3 dir = normalize(vec3(q,-1.));
-    vec3 center = vec3(.11,-1.01-.25*progress,-.74);
+    vec3 dir = look*normalize(vec3(uv,-1.));
+    vec3 center = vec3(0.,-1.085,0.);
     float along = dot(center,dir);
     float hit = 1. - dot(center,center) + along*along;
+    if (along < 0.) return night(dir);
+    float below = smoothstep(0.,.30,along); // the glow thins out before the line of sight leaves the air
     vec3 n = dir*(along-sqrt(max(0.,hit))) - center;
-    vec3 sun = normalize(vec3(-.77,.56,.18));
     float day = smoothstep(-.12,.78,dot(n,sun));
     vec3 blue = vec3(.062,.34,.89);
-    vec3 space = night(q + vec2(.06*progress,0.));
     float haze = exp(-abs(hit)*72.);
-    vec3 air = blue*(haze*1.8 + .14*exp(-abs(hit)*13.));
-    if (hit < -.004) return space + air*(.1+day);
-    vec2 st = n.xz * 7. + vec2(progress*.8,3.);
+    vec3 air = blue*(haze*1.5 + .12*exp(-abs(hit)*15.));
+    if (hit < -.004) return night(dir) + air*(.1+day)*below;
+    vec2 st = n.xz * 9. + vec2(3.,progress*2.2);
     float weather = fbm(st);
     vec2 warp = st + vec2(weather,fbm(st+13.))*.64;
     float cloud = fbm(warp*4.4) + .29*fbm(warp*36.) + weather*.28;
@@ -55,7 +58,7 @@ const horizon = /* glsl */ `
     vec3 surface = mix(sea,vec3(.73,.8,.86)*cloud,cover);
     surface = mix(surface,blue*.82,exp(-max(hit,0.)*5.));
     surface *= .019+1.42*day;
-    return mix(space,surface,smoothstep(-.003,.003,hit)) + air*(.1+day);
+    return mix(night(dir),surface,smoothstep(-.003,.003,hit)) + air*(.1+day);
   }
 `;
 
@@ -114,6 +117,7 @@ async function makePanorama(renderer: THREE.WebGLRenderer, height: number) {
 // wrap in opposite directions near the critical impact parameter b=1.
 const throat = /* glsl */ `
   uniform sampler2D panorama;
+  uniform vec4 touch; // where the ship meets the mouth, its size on the film, how strongly
   vec3 universe(vec3 ray) {
     vec2 uv = vec2(atan(ray.x,ray.z)*.15915494,asin(clamp(ray.y,-1.,1.))*.31830989)+.5;
     vec2 dx=dFdx(uv), dy=dFdy(uv);
@@ -125,11 +129,15 @@ const throat = /* glsl */ `
     float align = smoothstep(0.,.74,progress);
     float exitPhase = smoothstep(.78,1.,progress);
     vec2 xy=uv-vec2(.19*gate.x,-.04)*(1.-align);
+    vec2 ripple=uv-touch.xy;
+    float rings=length(ripple)/touch.z, swell=touch.w*exp(-.30*rings*rings)*sin(rings*5.2+touch.w*9.);
+    float angularRadius=atan(min(gate.x,gate.y)*.43);
+    float distanceToCenter=mix(1./sin(angularRadius),1.,smoothstep(-.06,.84,progress*progress*1.12));
+    // the ripple stays inside the mouth, so its edge keeps a perfect circle
+    xy+=ripple*swell*.12*(1.-smoothstep(.45,.85,distanceToCenter*length(xy)));
     float r=length(xy);
     vec2 radial=xy/max(r,.000001);
     float theta=atan(r);
-    float angularRadius=atan(min(gate.x,gate.y)*.43);
-    float distanceToCenter=mix(1./sin(angularRadius),1.,smoothstep(-.06,.84,progress*progress*1.12));
     float b=distanceToCenter*sin(theta);
     float delta=b-1.;
     float pixel=max(fwidth(b),.00005);
@@ -147,6 +155,9 @@ const throat = /* glsl */ `
     farRay.xz=turn(.43-.51*align+.19*exitPhase)*farRay.xz;
     vec3 nearSky=universe(nearRay)*.31;
     vec3 farSky=universe(farRay)*(1.43-.55*exitPhase);
+    // Deep space beyond: only the brightest gas survives, burnt orange, thinning to black.
+    float glow=dot(farSky,vec3(.3,.5,.2));
+    farSky*=mix(vec3(1.),vec3(1.14,.80,.55)*smoothstep(.015,.42,glow)*(1.-.35*exitPhase),mix(.72,.94,exitPhase));
     float lens=1.-smoothstep(-pixel,pixel,delta);
     // Reflect the *near* environment around the actual ray/sphere contact
     // normal. Keep this independent of the more distant transmitted disk.
@@ -158,10 +169,10 @@ const throat = /* glsl */ `
     reflected.yz=turn(-.175)*reflected.yz;
     reflected.xz=turn(-1.34)*reflected.xz;
     float fresnel=(.044+.86*pow(1.-cosine,2.3))*(1.-exitPhase);
-    vec3 shine=universe(reflected)*vec3(.75,.9,1.2);
+    vec3 shine=universe(reflected)*vec3(.40,.46,.58);
     farSky=mix(farSky,shine,fresnel);
     float bevel=pow(min(b,1.),4.)*(1.-exitPhase);
-    farSky+=vec3(.012,.036,.075)*bevel*(.72+.48*radial.y);
+    farSky+=vec3(.004,.011,.022)*bevel*(.72+.48*radial.y);
     vec3 col=mix(nearSky,farSky,lens);
     // Dispersion stays on the caustic, less than two pixels per channel.
     float width=max(.0022,pixel);
@@ -174,154 +185,210 @@ const throat = /* glsl */ `
     vec2 rotated=turn(.4+progress*.38)*radial;
     float arcWidth=max(fwidth(outside),.003);
     float arc=exp(-abs(outside-.012)/arcWidth)*.003/arcWidth;
+    col+=vec3(.35,.60,1.)*touch.w*lens*(.10*exp(-.9*rings*rings)+.10*max(0.,swell));
     col+=vec3(1.,.84,.61)*arc*pow(abs(rotated.x),13.)*(1.-lens);
+    // Past the mouth its rim is still behind the lens: starlight drawn out into long arcs along the foot of the picture.
+    if (exitPhase > 0.) {
+      vec2 bow=uv-vec2(-.06*gate.x,gate.y*1.15); float reach=length(bow), at=atan(bow.x,-bow.y);
+      float track=reach*150., row=floor(track), seed=h21(vec2(row,7.)), start=(h21(vec2(row,3.))-.5)*1.7, span=.10+.42*h21(vec2(row,11.));
+      float thread=exp(-pow((fract(track)-.5)/max(.22,.6*fwidth(track)),2.))*step(.60,seed)*smoothstep(span,span*.35,abs(at-start));
+      float band=smoothstep(1.62,1.74,reach/gate.y)*smoothstep(2.12,1.92,reach/gate.y);
+      col+=mix(vec3(.55,.70,1.),vec3(1.,.74,.48),h21(vec2(row,5.)))*thread*band*exitPhase*(.10+.75*pow(seed,9.));
+      col+=vec3(.34,.40,.52)*exitPhase*.10*exp(-pow((reach/gate.y-1.80)/.035,2.))*smoothstep(1.,.2,abs(at));
+    }
     return col;
   }
 `;
 
-function spaceAct(crossing: boolean): ActFactory {
-  return (canvas, tier) => {
-    const renderer = makeRenderer(canvas, tier);
-    const grade = new Grade(renderer, tier);
-    const scene = new THREE.Scene();
-    const cam = new THREE.PerspectiveCamera(42, 1, .5, 600);
-    const gate = new THREE.Vector2();
-    const globe = { value: null as THREE.Texture | null }, bands = { value: null as THREE.Texture | null };
-    const approach = { value: 0 };
-    let dock: ReturnType<typeof docking> | undefined;
-    const progress = { value: 0 };
-    const panorama = { value: null as THREE.Texture | null };
-    let atlas: THREE.WebGLRenderTarget | undefined;
-    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-      uniforms: { gate: { value: gate }, progress, panorama, globe, bands, approach },
-      depthWrite: false,
-      vertexShader: `
-        varying vec2 film;
-        void main(){ film=position.xy; gl_Position=vec4(film,1.,1.); }
-      `,
-      fragmentShader: `#define OCT ${tier.name === "high" ? 6 : tier.name === "mid" ? 4 : 3}
-        ${NOISE}
-        ${sky}
-        ${crossing ? throat : horizon + saturn}
-        void main() {
-          gl_FragColor=vec4(${crossing ? "" : "approach > 0. ? saturnView(film*gate) : "}landscape(film*gate),1.);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }`,
-    }));
-    backdrop.frustumCulled = false;
-    backdrop.renderOrder = 10;
-    scene.add(backdrop);
-    const carrier = new THREE.Group(), spin = new THREE.Group();
-    carrier.add(spin);
-    const key = new THREE.DirectionalLight(0xfff4de, 5.1);
-    const sunOffset = new THREE.Vector3(-.77,.56,.18).setLength(90);
-    key.target = carrier;
-    const bounce = new THREE.DirectionalLight(0x96caff, 1.12);
-    bounce.position.set(.2,-.85,.55);
-    let p = 0;
-    return {
-      async load(report) {
-        if (!crossing) {
-          const assets = Promise.all([
-            loadLocal("ring","station"), loadLocal("idss"), loadLocal("astronaut"),
-            loadTexture("/models/local/saturn.jpg").catch(() => null),
-            loadTexture("/models/local/bands.png").catch(() => null),
-          ] as const);
-          grade.prepare(scene, cam);
-          const [asset, port, suit, planet, rings] = await assets;
-          globe.value = planet;
-          bands.value = rings;
-          if (port) dock = docking(scene,port.model,suit?.model);
-          else if (suit) {
-            suit.model.visible = false;
-            scene.add(suit.model);
-          }
-          if (!asset) throw new Error("Station model unavailable");
-          const model = asset.model;
-          const bounds = new THREE.Box3().setFromObject(model);
-          const size = bounds.getSize(new THREE.Vector3());
-          model.position.sub(bounds.getCenter(new THREE.Vector3()));
-          spin.scale.setScalar(48 / Math.max(size.x, size.y, size.z));
-          spin.add(model);
-          scene.add(carrier, key, bounce, new THREE.AmbientLight(0xaabbdd, .21));
-          if (tier.name === "high") {
-            renderer.shadowMap.enabled = key.castShadow = true;
-            renderer.shadowMap.type = THREE.PCFShadowMap;
-            key.shadow.mapSize.set(1024,1024);
-            Object.assign(key.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, near: 48, far: 132 });
-            key.shadow.camera.updateProjectionMatrix();
-            key.shadow.normalBias = .045;
-            key.shadow.bias = -.0002;
-          }
-          eachMesh(model, (mesh, mat) => {
-            mesh.castShadow = mesh.receiveShadow = key.castShadow;
-            if (mat.name === "lamp") mat.emissiveIntensity = 4;
-            if (mat.map) mat.map.anisotropy = tier.name === "high" ? 8 : 2;
-            // years outside: impact pits, panels bleached unevenly, edges rubbed to bare metal
-            if (/^m\d/.test(mat.name)) weather(mat, "hull", {}, `
-              float s = ${(Math.max(size.x, size.y, size.z) / 48).toFixed(5)}; vec3 at = vAt / s;
-              float tone = grime(at * .55, face), pit = smoothstep(.80, .90, grime(at * 7., face) + .25 * vn(at.xy * 19. + at.z * 11.)), line = grime(at * vec3(6., .7, 6.), face);
-              diffuseColor.rgb *= .80 + .42 * tone; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.30,.295,.29), .45 * smoothstep(.60, .74, line)); diffuseColor.rgb *= 1. - .6 * pit;
-              roughnessFactor = clamp(roughnessFactor + (tone - .5) * .5 - .2 * smoothstep(.60, .74, line), .2, 1.); normal = rough3(normal, s * -.03 * pit);`);
-          });
-          report(.85);
-        } else {
-          grade.preparePost(cam);
-          atlas = await makePanorama(renderer,tier.name === "high" ? 1536 : tier.name === "mid" ? 1024 : 768);
-          panorama.value = atlas.texture;
-        }
-        grade.u.uBloom!.value = crossing ? .4 : .2;
-        if (!crossing) {
-          grade.movers = [{ body: spin, r: 34 }];
-          grade.sun = sunOffset.clone().normalize();
-          grade.reach = 2.2;
-        } else grade.u.uAberration!.value = .012;
-        grade.u.uGrain!.value = .009;
-        grade.u.uVignette!.value = .32;
-        await grade.warm(scene,cam);
-        report(1);
-      },
-      setProgress(x) { p = x; },
-      resize(w,h) {
-        renderer.setSize(w,h,false);
-        grade.resize(w,h);
-        cam.aspect = w/h;
-        cam.updateProjectionMatrix();
-        const half = Math.tan(THREE.MathUtils.degToRad(cam.fov/2));
-        gate.set(half*cam.aspect,half);
-      },
-      frame(_dt,t) {
-        progress.value = p;
-        if (!crossing) {
-          const cut = !!dock && p >= .6;
-          const arc = ramp(p,.09,dock ? .58 : 1);
-          carrier.visible = !cut;
-          approach.value = cut && globe.value && bands.value ? .01+.99*ramp(p,.6,.99) : 0;
-          grade.u.uFade!.value = dock ? 1-ramp(Math.abs(p-.6),0,.043) : 0;
-          dock?.(p,cam.aspect,t);
-          const distance = lerp(223,74,arc) / Math.min(1,cam.aspect);
-          carrier.position.set((.3-.44*arc)*gate.x*distance, (.11-.13*arc)*gate.y*distance, -distance);
-          if (cut) carrier.position.set(0,0,-5);
-          key.position.copy(carrier.position).add(sunOffset);
-          carrier.rotation.set(.4-.61*arc, -1.08+1.35*arc,.36-.23*arc,"YXZ");
-          spin.rotation.z = -.11*t - 1.9*p;
-        }
-        if (crossing) {
-          grade.u.uStreak!.value = .077*ramp(p,.68,.78)*(1-ramp(p,.78,.94));
-          grade.u.uExposure!.value = 1+.19*ramp(p,.7,.8)*(1-ramp(p,.8,.95));
-        }
-        grade.render(scene,cam,t);
-      },
-      dispose() {
-        panorama.value = null;
-        atlas?.dispose();
-        grade.dispose();
-        disposeAll(renderer,scene);
-      },
-    };
-  };
+const disposeAround = (scene: THREE.Scene) => eachMesh(scene, (mesh, mat) => { mesh.geometry.dispose(); mat.dispose(); });
+
+const FILM = `
+  varying vec2 film;
+  void main(){ film=position.xy; gl_Position=vec4(film,1.,1.); }
+`;
+/** A full-screen sky drawn behind everything. */
+function backdrop(uniforms: Record<string, THREE.IUniform>, octaves: number, code: string) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
+    uniforms, depthWrite: false, vertexShader: FILM,
+    fragmentShader: `#define OCT ${octaves}
+      ${NOISE}${STARS}
+      ${sky}
+      ${code}
+      void main() {
+        gl_FragColor=vec4(landscape(film*gate),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 10;
+  return mesh;
+}
+/** Bright balls around the craft, for their metal to reflect. */
+async function surround(renderer: THREE.WebGLRenderer, scene: THREE.Scene, balls: [number,number,THREE.Vector3,number][]) {
+  const around = new THREE.Scene();
+  for (const [color,power,at,r] of balls) {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(r,24,16),new THREE.MeshBasicMaterial({color: new THREE.Color(color).multiplyScalar(power)}));
+    ball.position.copy(at);
+    around.add(ball);
+  }
+  await lightFrom(renderer,scene,around,.02);
+  disposeAround(around);
 }
 
-export const createOrbit = spaceAct(false);
-export const createWormhole = spaceAct(true);
+/** Rocket reaches orbit, the Ranger lets go of it, flies to the turning Endurance and docks. */
+export const createOrbit: ActFactory = (canvas, tier) => {
+  const renderer = makeRenderer(canvas,tier), grade = new Grade(renderer,tier);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42,1,.5,3000);
+  const gate = new THREE.Vector2(), progress = { value: 0 }, look = { value: new THREE.Matrix3() };
+  scene.add(backdrop({ gate: { value: gate }, progress, look, sun: { value: SUN } }, tier.name === "high" ? 6 : tier.name === "mid" ? 4 : 3, horizon));
+  const key = new THREE.DirectionalLight(0xfff4de,5.1), bounce = new THREE.DirectionalLight(0x9cc4ff,1.7), middle = new THREE.Object3D();
+  const sunOffset = SUN.clone().setLength(90), up = new THREE.Vector3(0,-1,0);
+  key.target = bounce.target = middle;
+  let dock: ReturnType<typeof docking> | undefined, first: ReturnType<typeof separation> | undefined;
+  let p = 0, pixels = 720, beat = false, take = -1;
+  const movers: { body: THREE.Object3D; r: number }[][] = [[],[],[]];
+  return {
+    async load(report) {
+      const assets = Promise.all([loadLocal("idss"), loadRanger(tier), loadEndurance(tier)] as const);
+      grade.prepare(scene,cam);
+      const [port,{ model: ranger },station] = await assets;
+      first = separation(scene,{ ranger: ranger.clone(), endurance: station.clone() },tier);
+      dock = docking(scene,{ lander: ranger, station, port: port?.model ?? null },tier);
+      eachMesh(first.ship,(mesh,mat) => { if (!mat.transparent) mesh.castShadow = mesh.receiveShadow = true; });
+      movers[0] = [{ body: first.ship, r: 7 },{ body: first.stage, r: 17 }];
+      movers[1] = [{ body: first.ship, r: 8 }];
+      movers[2] = [{ body: dock.lander, r: 7 },{ body: dock.rig, r: 32 }];
+      // a hard sun, and the sunlit Earth filling everything below
+      await surround(renderer,scene,[[0xfff1da,26,SUN.clone().multiplyScalar(40),3.2],[0x4f8fd8,.62,new THREE.Vector3(0,-62,0),47]]);
+      scene.environmentIntensity = .75;
+      scene.add(middle,key,bounce,new THREE.AmbientLight(0xaabbdd,.10));
+      if (tier.name !== "low") {
+        renderer.shadowMap.enabled = key.castShadow = true;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
+        key.shadow.mapSize.setScalar(tier.name === "high" ? 2048 : 1024);
+        Object.assign(key.shadow.camera,{ near: 48, far: 132 });
+        key.shadow.normalBias = .045;
+        key.shadow.bias = -.0002;
+      }
+      report(.85);
+      grade.reach = 2.2;
+      grade.u.uBloom!.value = .2;
+      grade.u.uGrain!.value = .009;
+      grade.u.uVignette!.value = .32;
+      // every shot's materials have to be ready before the first of them starts
+      first.update(FREE+.03,0,cam,pixels);
+      first.far.visible = dock.rig.visible = true;
+      await grade.warm(scene,cam);
+      report(1);
+    },
+    setProgress(x) { p = x; },
+    resize(w,h) {
+      renderer.setSize(w,h,false);
+      grade.resize(w,h);
+      pixels = h*tier.dpr;
+      cam.aspect = w/h;
+      cam.updateProjectionMatrix();
+      const half = Math.tan(THREE.MathUtils.degToRad(cam.fov/2));
+      gate.set(half*cam.aspect,half);
+    },
+    frame(_dt,t) {
+      if (!first || !dock) return;
+      const next = p < AHEAD ? 0 : p < CUT ? 1 : 2;
+      if (next !== take) { take = next; beat = false; grade.cut(); grade.movers = movers[next]!; }
+      progress.value = p;
+      const centre = first.update(p,t,cam,pixels);
+      const range = dock.update(p,cam,t,pixels);
+      look.value.setFromMatrix4(cam.matrixWorld);
+      if (centre) middle.position.copy(centre); else middle.position.set(0,0,1);
+      key.position.copy(middle.position).add(sunOffset);
+      bounce.position.copy(middle.position).add(up);
+      middle.updateMatrixWorld();
+      grade.u.uFade!.value = Math.max(1-ramp(Math.abs(p-CUT),0,.022),1-ramp(Math.abs(p-AHEAD),0,.016));
+      // the lens settles on the seal as the craft meet
+      grade.u.uFocus!.value = range || 100;
+      grade.u.uAperture!.value = range ? .09*ramp(p,.76,.86)*(1-ramp(p,.95,.99)) : 0;
+      // The map covers only what is close, for finer edges.
+      const span = take === 0 ? (p < .17 ? 26 : 17) : take === 1 ? 10 : 17, lens = key.shadow.camera;
+      if (key.castShadow && lens.right !== span) {
+        lens.right = lens.top = span;
+        lens.left = lens.bottom = -span;
+        lens.updateProjectionMatrix();
+        beat = false;
+      }
+      // The craft drift slowly: every second frame is enough for their shadows where the graphics chip is shared.
+      if (key.castShadow && tier.name === "mid") {
+        renderer.shadowMap.autoUpdate = false;
+        if ((beat = !beat)) renderer.shadowMap.needsUpdate = true;
+      }
+      // Real shadows make the short screen-space ones redundant up close, where they band.
+      grade.sun = key.castShadow ? null : SUN;
+      grade.render(scene,cam,t);
+    },
+    dispose() { grade.dispose(); disposeAll(renderer,scene); },
+  };
+};
+
+/** The Endurance, with the Ranger still docked, goes through the wormhole. */
+export const createWormhole: ActFactory = (canvas, tier) => {
+  const renderer = makeRenderer(canvas,tier), grade = new Grade(renderer,tier);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42,1,.5,2400);
+  const gate = new THREE.Vector2(), progress = { value: 0 }, panorama = { value: null as THREE.Texture | null };
+  let ship: ReturnType<typeof passage> | undefined, atlas: THREE.WebGLRenderTarget | undefined, p = 0, take = -1;
+  const mouth = backdrop({ gate: { value: gate }, progress, panorama, touch: { value: new THREE.Vector4(0,0,1,0) } }, 3, throat);
+  scene.add(mouth);
+  const key = new THREE.DirectionalLight(0xfff4de,3.6), bounce = new THREE.DirectionalLight(0x86b4ff,1.12);
+  return {
+    async load(report) {
+      grade.preparePost(cam);
+      const arriving = Promise.all([loadEndurance(tier),loadRanger(tier)]);
+      atlas = await makePanorama(renderer,tier.name === "high" ? 1536 : tier.name === "mid" ? 1024 : 768);
+      panorama.value = atlas.texture;
+      const [station,{ model: ranger }] = await arriving;
+      ship = passage(scene,station,ranger);
+      mouth.material.uniforms.touch = ship.touch;
+      // The sun behind our left shoulder, the far galaxy's warm core ahead, blue from the mouth.
+      key.position.set(-70,55,60);
+      bounce.position.set(.3,-.5,-1);
+      key.target = scene;
+      await surround(renderer,scene,[[0xfff1da,24,new THREE.Vector3(-28,22,24),3],[0xffcf94,1.5,new THREE.Vector3(4,-2,-40),9],[0x3d66a8,.5,new THREE.Vector3(10,-4,-60),30]]);
+      scene.environmentIntensity = .7;
+      scene.add(key,bounce,new THREE.AmbientLight(0x7f9ac8,.12));
+      grade.movers = [{ body: ship.body, r: 34 }];
+      grade.sun = key.position.clone().normalize();
+      grade.reach = 2.2;
+      grade.u.uBloom!.value = .4;
+      grade.u.uAberration!.value = .012;
+      grade.u.uGrain!.value = .009;
+      grade.u.uVignette!.value = .32;
+      await grade.warm(scene,cam);
+      report(1);
+    },
+    setProgress(x) { p = x; },
+    resize(w,h) {
+      renderer.setSize(w,h,false);
+      grade.resize(w,h);
+      cam.aspect = w/h;
+      cam.updateProjectionMatrix();
+      const half = Math.tan(THREE.MathUtils.degToRad(cam.fov/2));
+      gate.set(half*cam.aspect,half);
+    },
+    frame(_dt,t) {
+      const next = p < HULL ? 0 : 1;
+      if (next !== take) { take = next; grade.cut(); }
+      progress.value = p;
+      ship?.update(p,t,gate);
+      grade.u.uFade!.value = 1-ramp(Math.abs(p-HULL),0,.02);
+      key.intensity = p < HULL ? 1.7 : 3.6;
+      grade.u.uStreak!.value = .077*ramp(p,.68,.78)*(1-ramp(p,.78,.94));
+      grade.u.uExposure!.value = 1+.19*ramp(p,.7,.8)*(1-ramp(p,.8,.95));
+      grade.render(scene,cam,t);
+    },
+    dispose() {
+      panorama.value = null;
+      atlas?.dispose();
+      grade.dispose();
+      disposeAll(renderer,scene);
+    },
+  };
+};
