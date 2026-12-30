@@ -23,8 +23,8 @@ function gpuName(): string | null {
   return gpu;
 }
 
-/** Pick a render budget from what the device can do. Override with ?tier=low|mid|high when testing. */
-export function detectTier(): Tier {
+/** Pick a render budget from what the device can do, some steps lower after failed starts. Override with ?tier=low|mid|high when testing. */
+export function detectTier(lower = 0): Tier {
   const forced = new URLSearchParams(location.search).get("tier");
   const nav = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
   const phone = matchMedia("(pointer: coarse)").matches && Math.min(screen.width, screen.height) < 900;
@@ -36,6 +36,7 @@ export function detectTier(): Tier {
   const chip = gpuName() ?? "";
   if (/Intel(?!.*\bArc)|\bUHD\b|Radeon\(TM\) Graphics|Vega \d/i.test(chip)) name = "mid";
   if (/SwiftShader|llvmpipe|Basic Render/i.test(chip) || cores < 4 || mem < 3 || nav.connection?.saveData) name = "low";
+  if (lower > 0) name = lower === 1 && name === "high" ? "mid" : "low";
   if (forced === "low" || forced === "mid" || forced === "high") name = forced;
   const dpr = devicePixelRatio || 1;
   if (name === "high") return { name, dpr: Math.min(dpr, 1.5), post: true, dof: true, density: 1 };
@@ -43,6 +44,8 @@ export function detectTier(): Tier {
   return { name, dpr: 1, post: false, dof: false, density: 0.3 };
 }
 
-export function webglWorks(): boolean {
+/** Asks the browser again when told to: after a crash it may refuse for a while. */
+export function webglWorks(again = false): boolean {
+  if (again) gpu = undefined;
   return gpuName() !== null;
 }
