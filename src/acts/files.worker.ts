@@ -28,7 +28,22 @@ self.onmessage = async ({ data: { id, url, priority } }: MessageEvent<FileReques
   try {
     const file = await fetch(url, { priority });
     if (!file.ok) throw new Error(`${url}: ${file.status}`);
-    if (url.endsWith(".glb")) {
+    if (url.endsWith(".hdrz")) {
+      // Planar low/high bytes of lossless half-float channel differences.
+      const stream = file.body!.pipeThrough(new DecompressionStream("gzip"));
+      const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+      const n = packed.length / 8;
+      if (n !== 768*1024 && n !== 768*1024+512*256) throw Error("Invalid light map");
+      const rgba = new Uint16Array(n*4);
+      for (let c=0;c<4;c++) {
+        let value=0;
+        for (let i=0,j=c*n;i<n;i++,j++) {
+          value += packed[j]! | (packed[j+4*n]! << 8);
+          rgba[4*i+c] = value;
+        }
+      }
+      answer({id,bytes:rgba.buffer},[rgba.buffer]);
+    } else if (url.endsWith(".glb")) {
       const bytes = await file.arrayBuffer(), pictures = await unpack(bytes);
       answer({ id, bytes, pictures }, [bytes, ...Object.values(pictures)]);
     } else {

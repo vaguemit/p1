@@ -108,3 +108,37 @@ At the seven fixed 1080p mid-tier views (Farmhouse 0%, Cornfield 45%, Launch 36%
 All ten models passed validation with no errors or warnings. On RTX 3050 Ti, the nine standard high-tier chapter entries reported 60.0 fps and the independently scaled black hole averaged 57.2 fps with 120 submissions. Moving chase and docking retests averaged 59.85 and 60.02 fps respectively. The production build, keyboard, links, reduced motion, mobile rotation, interruption, context loss and entry tests passed.
 
 The low-tier 960 × 540 sweep also passed all ten chapters. Chrome phone emulation used a 487 × 1055 buffer and averaged 59.69 fps in the moving chase and 60.02 fps during docking. These are emulation results on the laptop GPU.
+
+## Farmhouse, Cornfield and original music
+
+Fixed native 1920 × 1080 at DPR 1 in headless Chrome, Intel UHD mid, full post effects and 2x MSAA. The renderer now compacts the farmhouse corn instances only when the camera changes, tightens chase distance bounds around the actual root jitter, culls grass clumps outside the view and skips canopy lighting that has zero weight. The mid tier computes lens ghosts and light shafts from the existing blurred textures during the quarter-size bloom composite, with 24 radial samples instead of 12. The main scene, depth and final output stay at native resolution. High retains its previous full-screen optics.
+
+| Sample | Previous fps | Revised fps | Revised p95 ms |
+| --- | ---: | ---: | ---: |
+| Farmhouse entry | 37.7 | 48.0 | 33.3 |
+| Cornfield entry | 33.7 | 35.8 | 33.5 |
+| Moving chase | 34.35 | 37.45 | 33.46 |
+| Moving docking | 60.02 | 60.02 | 16.83 |
+
+These are animation callback rates, with fixed quality during the benchmark. The site retains its adaptive mode during regular use. Intel UHD still misses 60 fps on Farmhouse and Cornfield. The high-tier RTX 3050 Ti sweep saw 60 at both entries. All ten models passed validation. Run `node qa/journey.cjs --native` and `node qa/movement.cjs --mid` separately.
+
+### Lighting data
+
+The fixed lighting environment for each opening shot is captured from the existing sky shaders. The chase also includes the atmospheric lookup. The worker reverses gzip and horizontal channel differences to recover the half-float bit patterns. The packed maps are 499,467 and 610,907 bytes. Both decoded byte arrays matched the GPU readbacks exactly. Browsers unable to decode them use the previous live bake. The visible sky still animates. To regenerate after changing the environment shaders, build with NEXT_PUBLIC_BAKE_LIGHTING=1, serve on port 3210, run `node qa/bake-light.cjs` and rebuild with the flag unset.
+
+### Sound
+
+Ten original instrumental loops are under public/music. Farmhouse uses warm, sparse bells and sustained chords. The chase, launch and wormhole introduce different rhythmic pulses. Endurance uses suspended chords, Water a rocking pulse, Ice high bells and Black hole a low drone. The last chapter resolves the Tesseract pattern into a quieter major harmony in the Room. No third-party recordings were used. Rebuild with `python blender/score.py` using NumPy and ffmpeg with libmp3lame.
+
+The live wind layer remains. Music is fetched one cue at a time after opt-in, with crossfades, cancelled stale requests and the original synth as fallback. The ten decoded stereo loops last 26.7 to 43.6 seconds. `node qa/music.cjs` verified no audio requests before opt-in, playback of every loop with nonzero audio, muting, resuming and interrupted jumps.
+
+### Cold starts and final checks
+
+`node qa/earth.cjs <previous-url> <new-url>` launches fresh Chrome processes and compares fixed 1080p frames. Run again with the URLs reversed and `--cold` to time direct entry alone. Local measurements include the page startup through the fully uncovered live scene. The static loading picture is excluded. Browser processes were fresh, but Windows and the graphics driver can retain caches.
+
+| Live entry | Previous, two runs | Revised, two runs | Previous mean | Revised mean |
+| --- | --- | --- | ---: | ---: |
+| Farmhouse | 3.571, 3.557 s | 3.091, 3.562 s | 3.56 s | 3.33 s |
+| Cornfield at 45% | 3.231, 3.561 s | 3.455, 3.434 s | 3.40 s | 3.44 s |
+
+The two-run comparison shows a modest improvement for Farmhouse. It does not establish a cold-start improvement for Cornfield. At three farmhouse positions and five chase positions, including the turn, the largest mean absolute RGB channel change was 0.074 on a 0–255 scale. At most 14 channel samples per frame changed by more than eight levels. The production build, ten-chapter sweeps on all three tiers, links, reduced motion, interruptions, rotation, entry and simulated context loss passed. Low-tier Water averaged 22.7 fps during concurrent browser testing and 60.0 in the isolated repeat.

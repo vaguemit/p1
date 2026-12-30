@@ -343,7 +343,10 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     g.instanceCount = 0;
     plants += l.rows * 2 * count;
     // Each frame, hand the GPU only plants in this distance band that the camera can see.
-    const lo = Math.max(l.lo * 0.88 - 0.8, 0) ** 2, hi = (l.hi * 1.12 + 0.8) ** 2, step = GAP * l.stride;
+    // The vertex shader jitters the distance by up to 11% of LO, not
+    // HI. Keep a margin beyond the maximum 0.112 m root displacement.
+    const margin = l.lo*.11 + .2;
+    const lo = Math.max(l.lo-margin,0)**2, hi = (l.hi+margin)**2, step = GAP*l.stride;
     culls.push((cam, S) => {
       const e = VP.elements, to = live.array as Float32Array, { x: cx, y: cy, z: cz } = cam.position;
       const z0 = Math.floor((cz + back - S) / step) * step + S, dy = (1.2 - cy) ** 2;
@@ -388,7 +391,26 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
     const k = Math.pow(r(), 0.7);
     roots.push((j % 2 ? 1 : -1) * (2.55 + 1.65 * k), r() * 46, r(), r());
   }
-  g.setAttribute("root", new THREE.InstancedBufferAttribute(new Float32Array(roots), 4));
+  const blades = new THREE.InstancedBufferAttribute(new Float32Array(roots),4).setUsage(THREE.DynamicDrawUsage);
+  g.setAttribute("root",blades);
+  const frustum = new THREE.Frustum(), clump = new THREE.Sphere(new THREE.Vector3(),1.6);
+  culls.push((cam,S)=>{
+    frustum.setFromProjectionMatrix(VP);
+    const end=cam.position.z+4;
+    let count=0;
+    for (let i=0; i<roots.length; i+=4) {
+      const x=roots[i]!, y=roots[i+1]!, z=y+S+46*Math.floor((end-y-S)/46);
+      clump.center.set(x,.3,z);
+      if (Math.abs(z-end)>.002 && Math.abs(z-end+46)>.002 && !frustum.intersectsSphere(clump)) continue;
+      blades.setXYZW(count++,x,y,roots[i+2]!,roots[i+3]!);
+    }
+    g.instanceCount=count;
+    if(count){
+      blades.clearUpdateRanges();
+      blades.addUpdateRange(0,count*4);
+      blades.needsUpdate=true;
+    }
+  });
   g.instanceCount = roots.length / 4;
   const grass = new THREE.Mesh(g, new THREE.ShaderMaterial({
     side: THREE.DoubleSide, uniforms: u, defines: tier.post ? {} : { FLATFOG: "" },

@@ -26,8 +26,8 @@ const FACTORY: Record<Exclude<ActId, "blackhole">, () => Promise<ActFactory>> = 
 };
 /** Files worth fetching while the previous act is still playing. */
 const AHEAD: Partial<Record<ActId, string[]>> = {
-  home: ["truck","combine","corn","house"].map(name => `/models/local/${name}.glb`),
-  earth: ["/models/fx/smoke.webp", "/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
+  home: ["/light/home.hdrz", ...["truck","combine","corn","house"].map(name => `/models/local/${name}.glb`)],
+  earth: ["/light/earth.hdrz", "/models/fx/smoke.webp", "/models/local/truck.glb", "/models/local/combine.glb", "/models/drone.glb", "/models/local/corn.glb", "/models/local/corn-mid.glb", "/models/local/corn-far.glb", "/models/local/maize-albedo.jpeg", "/models/local/maize-normal.png"],
   launch: ["/models/fx/smoke.webp"],
   orbit: ["ring.glb","astronaut.glb","idss.glb","saturn.jpg","bands.png"].map(file => `/models/local/${file}`),
   water: ["/models/fx/smoke.webp", "/models/probe.glb", "/models/local/tars.glb"],
@@ -352,7 +352,10 @@ export function Journey() {
 
   useEffect(() => () => score.current?.stop(), []);
   const toggleSound = async () => {
-    if (!score.current) score.current = new (await import("./sound")).Score();
+    if (!score.current) {
+      const { Score } = await import("./sound");
+      score.current ??= new Score();
+    }
     setSound(score.current.toggle());
   };
 
