@@ -26,7 +26,7 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
   const group = new THREE.Group(), globe = new THREE.Group();
   const u = {
     uCentre: { value: group.position }, uAxis: { value: AXIS }, uSun: { value: sun },
-    tBands: { value: maps.bands }, uTurn: { value: 0 },
+    tBands: { value: maps.bands }, uTurn: { value: 0 }, uClose: { value: 0 },
   };
   for (const t of [maps.atlas, maps.bump, maps.moon]) if (t) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -37,7 +37,7 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
 
   const planet = new THREE.ShaderMaterial({
     uniforms: { ...u, tAtlas: { value: maps.atlas }, tBump: { value: maps.bump ?? maps.atlas } }, vertexShader: vertex,
-    fragmentShader: `${COMMON} uniform sampler2D tAtlas, tBump; varying vec3 vP, vN; varying vec2 vU;
+    fragmentShader: `${COMMON} uniform float uClose; uniform sampler2D tAtlas, tBump; varying vec3 vP, vN; varying vec2 vU;
       void main(){
         vec3 n = normalize(vN), V = normalize(cameraPosition - vP * ${R.toFixed(1)} - uCentre);
         // cloud tops stand slightly proud of the bands between them
@@ -47,7 +47,7 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
         float day = dot(n, uSun), lit = smoothstep(-.09, .32, day) * max(day + .05, 0.);
         float t = -dot(vP, uAxis) / dot(uSun, uAxis), r = length(vP + uSun * t);
         if (t > 0.) { vec4 d = dust(r); lit *= 1. - .78 * cover(r, d); }
-        vec3 c = texture2D(tAtlas, vU).rgb * vec3(1.04,.90,.76);
+        vec3 c = texture2D(tAtlas, vU).rgb * vec3(1.04,.90,.76) * mix(vec3(1.), vec3(1.42,1.12,1.14), uClose);
         // sunlight scattered off the rings fills the night side near the equator
         float ringshine = .006 * exp(-pow(dot(vP, uAxis) * 2.6, 2.));
         float edge = pow(1. - max(dot(n, V), 0.), 3.);
@@ -60,7 +60,7 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
   const sheet = new THREE.ShaderMaterial({
     uniforms: u, vertexShader: vertex, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     fragmentShader: `#define OCT 3
-      ${NOISE}${COMMON} uniform float uTurn; varying vec3 vP, vN; varying vec2 vU;
+      ${NOISE}${COMMON} uniform float uTurn, uClose; varying vec3 vP, vN; varying vec2 vU;
       void main(){
         float r = length(vP - uAxis * dot(vP, uAxis)); vec4 d = dust(r); float a = cover(r, d);
         if (a < .004) discard;
@@ -74,7 +74,7 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
         // seen at a slant the sheet closes up; edge-on to the light it dims
         float slant = abs(dot(V, uAxis)), thick = 1. - pow(1. - min(a * .94, .985), .55 + .3 / max(slant, .12));
         float forward = pow(max(dot(V, uSun), 0.), 5.);
-        vec3 col = d.rgb * vec3(.86,.70,.55) * body * (.004 + .92 * past(vP) * (.80 + .35 * forward));
+        vec3 col = d.rgb * vec3(.86,.70,.55) * mix(vec3(1.), vec3(2.25,1.85,2.35), uClose) * body * (.004 + .92 * past(vP) * (.80 + .35 * forward));
         gl_FragColor = vec4(col, thick * clamp(body, .35, 1.)); ${TONE} }`,
   });
 
@@ -105,8 +105,9 @@ export function buildSaturn(model: THREE.Group, maps: SaturnMaps, sun: THREE.Vec
   return {
     root,
     moon,
-    /** The planet stays at the origin with its rings level. turn 0..1 carries the clouds round. */
-    update(turn: number) {
+    /** The planet stays at the origin with its rings level. turn 0..1 carries the clouds round. close 0..1 brings up the rose tint of the near view. */
+    update(turn: number, close = 0) {
+      u.uClose.value = close;
       u.uTurn.value = turn;
       globe.quaternion.copy(still).multiply(spin.setFromAxisAngle(POLE, .16*turn));
     },
