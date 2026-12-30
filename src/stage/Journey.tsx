@@ -256,7 +256,7 @@ export function Journey() {
           unseen += ms;
           if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / (held ? .6 : .24));
           if (cover === 0) held = false;
-        }
+        } else cover = Math.min(1, cover + dt / .12); // being rebuilt: no broken canvas in view
       }
       const p = progress.current;
       const poster = opening.current;
@@ -335,20 +335,28 @@ export function Journey() {
     };
   }, [mode, span, goTo]);
 
+  // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; give up only if it keeps happening.
+  // After a real crash the browser refuses new contexts for a moment, so each try waits longer than the last.
+  const recover = useCallback(() => {
+    ready.current = false;
+    const pause = [250, 1500, 4000][losses.current++], from = actRef.current;
+    if (pause === undefined) return setMode("still");
+    setTimeout(() => { if (actRef.current === from && !ready.current) setRebuild((n) => n + 1); }, pause);
+  }, []);
+
   // mount one three.js act; it takes over the canvas and graphics context of the one before
   useEffect(() => {
     if (!act || act === "blackhole" || !host.current || !tier.current) return;
-    let dead = false, inst: Act | null = null;
+    let dead = false, gone = false, inst: Act | null = null;
     const canvas = takeCanvas();
     host.current.appendChild(canvas);
     const size = () => inst?.resize(innerWidth * scale.current, innerHeight * scale.current);
     const show = (f: number) => bar.current?.style.setProperty("--f", String(f));
-    // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; give up only if it keeps happening.
     const lost = () => {
-      if (dead) return;
-      ready.current = false;
-      if (losses.current++ < 3) setRebuild((n) => n + 1);
-      else setMode("still");
+      if (dead || gone) return;
+      gone = true;
+      live.current = null;
+      recover();
     };
     canvas.addEventListener("webglcontextlost", lost);
     show(0.05);
@@ -370,14 +378,15 @@ export function Journey() {
       }
       if (dead) return loading.dispose();
       inst = loading;
+      if (gone) return;
       if (w !== innerWidth || h !== innerHeight) size();
       live.current = inst;
       ready.current = true;
       show(1);
     })().catch((e) => {
       if (dead) return;
-      // a scene that was still loading when its context went is reported by the event above
-      if (canvas.getContext("webgl2")?.isContextLost()) return lost();
+      // its context went while it was loading, or the browser would not give it one
+      if (canvas.getContext("webgl2")?.isContextLost() !== false) return lost();
       console.error(e); // eslint-disable-line no-console
       setMode("still");
     });
@@ -391,7 +400,7 @@ export function Journey() {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.remove();
     };
-  }, [act, rebuild]);
+  }, [act, rebuild, recover]);
 
   useEffect(() => () => score.current?.stop(), []);
   const toggleSound = async () => {
@@ -441,7 +450,7 @@ export function Journey() {
       <div className="stage" aria-hidden="true">
         <div ref={host} className="host" />
         {mode === "live" && act === "blackhole" && tier.current && (
-          <BlackHoleAct progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
+          <BlackHoleAct key={rebuild} onLost={recover} progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
         )}
         <div ref={curtain} className="curtain">
           <canvas ref={bridge} className="bridge" />
