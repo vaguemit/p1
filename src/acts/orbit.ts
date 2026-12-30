@@ -223,11 +223,13 @@ function spaceAct(crossing: boolean): ActFactory {
     return {
       async load(report) {
         if (!crossing) {
-          const [asset, port, suit, planet, rings] = await Promise.all([
+          const assets = Promise.all([
             loadLocal("ring","station"), loadLocal("idss"), loadLocal("astronaut"),
             loadTexture("/models/local/saturn.jpg").catch(() => null),
             loadTexture("/models/local/bands.png").catch(() => null),
-          ]);
+          ] as const);
+          grade.prepare(scene, cam);
+          const [asset, port, suit, planet, rings] = await assets;
           globe.value = planet;
           bands.value = rings;
           if (port) dock = docking(scene,port.model,suit?.model);
@@ -265,6 +267,7 @@ function spaceAct(crossing: boolean): ActFactory {
           });
           report(.85);
         } else {
+          grade.preparePost(cam);
           atlas = await makePanorama(renderer,tier.name === "high" ? 1536 : tier.name === "mid" ? 1024 : 768);
           panorama.value = atlas.texture;
         }
