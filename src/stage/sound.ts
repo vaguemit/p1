@@ -1,4 +1,5 @@
-/** Original scene loops, with live wind and a synthesized fallback. Opt-in only. */
+/** Original scene loops, with live places and a synthesized fallback. Opt-in only. */
+import { Foley } from "./foley";
 import type { ActId } from "./types";
 
 type Cue = Exclude<ActId, "saturn"> | "room";
@@ -31,13 +32,26 @@ export class Score {
   private playing?: { source: AudioBufferSourceNode; level: GainNode; cue: Cue };
   private on = false;
   private wait = 1;
+  private foley: Foley;
+  private hidden = () => {
+    if (this.on) void (document.hidden ? this.c.suspend() : this.c.resume());
+  };
 
   constructor() {
     const c = this.c;
     this.out = c.createGain();
     this.out.gain.value = 0;
     const press = c.createDynamicsCompressor();
-    this.out.connect(press).connect(c.destination);
+    // whatever happens at once, nothing leaves here above full scale
+    const stop = c.createDynamicsCompressor();
+    stop.threshold.value = -4;
+    stop.knee.value = 0;
+    stop.ratio.value = 20;
+    stop.attack.value = 0.002;
+    stop.release.value = 0.12;
+    this.out.connect(press).connect(stop).connect(c.destination);
+    this.foley = new Foley(c, this.out);
+    document.addEventListener("visibilitychange", this.hidden);
     this.fallback = c.createGain();
     this.fallback.connect(this.out);
     this.echo = c.createDelay(2);
@@ -89,6 +103,7 @@ export class Score {
 
   toggle() {
     this.on = !this.on;
+    this.foley.listen(this.on);
     if (this.on) void this.c.resume();
     else {
       this.request?.abort();
@@ -140,6 +155,7 @@ export class Score {
 
   update(act: ActId, p: number, dt: number) {
     if (!this.on) return;
+    this.foley.update(act, p, dt);
     const cue = act === "tesseract" && p >= .42 ? "room" : act === "saturn" ? "orbit" : act; // one piece carries from the docking to Saturn
     if (cue !== this.cue) void this.change(cue);
     const m = MOOD[act](p), t = this.c.currentTime;
@@ -172,6 +188,8 @@ export class Score {
   stop() {
     this.request?.abort();
     this.fadeOut();
+    this.foley.listen(false);
+    document.removeEventListener("visibilitychange", this.hidden);
     void this.c.close();
   }
 }
