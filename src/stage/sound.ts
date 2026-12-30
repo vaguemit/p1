@@ -1,12 +1,13 @@
 /** Original scene loops, with live wind and a synthesized fallback. Opt-in only. */
 import type { ActId } from "./types";
 
-type Cue = ActId | "room";
+type Cue = Exclude<ActId, "saturn"> | "room";
 type Mood = { root: number; chord: number[]; wind: number; windHz: number; bell: number; low: number };
 const MOOD: Record<ActId, (p: number) => Mood> = {
   home: () => MOOD.earth(0),
   launch: (p) => MOOD.ice(p),
   orbit: (p) => MOOD.tesseract(p * 0.4),
+  saturn: (p) => MOOD.tesseract(.4 + p * .05),
   wormhole: (p) => MOOD.water(0.5 + p * 0.5),
   earth: (p) => ({ root: 146.8, chord: [0, 7, 12, 16], wind: 0.05 + 0.05 * (1 - p), windHz: 900, bell: 0.5, low: 0.1 }),
   water: (p) => ({ root: 110, chord: p < 0.5 ? [0, 7, 12, 14] : [0, 6, 12, 15], wind: 0.06 + 0.2 * Math.max(0, p - 0.5), windHz: 380, bell: p < 0.5 ? 0.35 : 0, low: 0.12 + 0.35 * Math.max(0, p - 0.5) }),
@@ -139,7 +140,7 @@ export class Score {
 
   update(act: ActId, p: number, dt: number) {
     if (!this.on) return;
-    const cue = act === "tesseract" && p >= .42 ? "room" : act;
+    const cue = act === "tesseract" && p >= .42 ? "room" : act === "saturn" ? "orbit" : act; // one piece carries from the docking to Saturn
     if (cue !== this.cue) void this.change(cue);
     const m = MOOD[act](p), t = this.c.currentTime;
     this.wind.gain.setTargetAtTime(m.wind, t, 0.6);
