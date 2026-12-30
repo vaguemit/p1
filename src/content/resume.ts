@@ -39,7 +39,7 @@ export const codeforces = {
   solved: "1000+ problems solved across Codeforces, LeetCode, CSES, USACO, CodeChef and more",
 };
 
-export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas" | "blackhole", Project> = {
+export const projects: Record<"aegis" | "sentinel" | "atlas" | "blackhole", Project> = {
   aegis: {
     href: "https://github.com/vaguemit/Aegis",
     name: "AegisPath",
@@ -52,19 +52,6 @@ export const projects: Record<"aegis" | "ghost" | "sentinel" | "atlas" | "blackh
       "Each predicted hop is mapped to MITRE ATT&CK, with a simulator for what a patch would change.",
     ],
     tech: "Python, PyTorch Geometric, FastAPI, React, Docker",
-  },
-  ghost: {
-    href: "https://ghost-desk.app",
-    name: "GhostDesk",
-    role: "Founder and solo developer",
-    dates: "Feb 2026 to present",
-    line: "A live AI overlay for meetings, built for Windows and macOS.",
-    points: [
-      "Real-time transcription at about 300 ms, with a filter that cut transcription errors by about 90%.",
-      "Serverless backend with 11 endpoints, 4 pricing tiers and no manual activations.",
-      "Native C++ and Objective-C++ add-ons with AES-256-GCM encrypted storage.",
-    ],
-    tech: "Electron, TypeScript, C++, Deepgram, Redis, Vercel",
   },
   sentinel: {
     href: "https://github.com/vaguemit/Sentinel",
