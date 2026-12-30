@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
-import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
 
 const SKY = /* glsl */ `
   uniform float uT, uUp; uniform vec3 uSun;
@@ -215,8 +215,9 @@ export const createIce: ActFactory = (canvas, tier) => {
         vec3 c = alb * (S * wrap * wrap + A * (.6 + .4 * n.y)) + vec3(.10,.30,.38) * pow(max(dot(V, uSun), 0.), 2.) * (1. - top);
         float F = .03 + .97 * pow(1. - max(dot(n, -V), 0.), 5.); c = mix(c, skyCol(reflect(V, n) * vec3(1., sign(reflect(V, n).y), 1.)), F * .7);
         c += S * pow(max(dot(n, normalize(uSun - V)), 0.), 160.) * 2.2; gl_FragColor = vec4(c, 1.);`)]);
+      mapNoise(scene);
       grade.prepare(scene, cam);
-      const [[terrain, { model: craft }, smoke, sheet]] = await Promise.all([assets, prepareLight()]);
+      const [[terrain, { model: craft }, smoke, sheet]] = await Promise.all([assets, prepareLight(), readyNoise(renderer)]);
       u.tSmoke.value = smoke;
       sheets = sheet;
       for (const [i, q] of pads.entries()) {
@@ -293,6 +294,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         m.castShadow = m.receiveShadow = tier.name === "high";
         if (mat.map) mat.map.anisotropy = 8;
       });
+      mapNoise(scene);
       await grade.warm(scene, cam);
       done(1);
     },
