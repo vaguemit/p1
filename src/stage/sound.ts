@@ -1,6 +1,7 @@
-/** Original ambient score, synthesised live. Nothing plays until the visitor asks for it. */
+/** Original scene loops, with live wind and a synthesized fallback. Opt-in only. */
 import type { ActId } from "./types";
 
+type Cue = ActId | "room";
 type Mood = { root: number; chord: number[]; wind: number; windHz: number; bell: number; low: number };
 const MOOD: Record<ActId, (p: number) => Mood> = {
   home: () => MOOD.earth(0),
@@ -23,6 +24,10 @@ export class Score {
   private lowG: GainNode;
   private wind: GainNode;
   private windF: BiquadFilterNode;
+  private fallback: GainNode;
+  private cue?: Cue;
+  private request?: AbortController;
+  private playing?: { source: AudioBufferSourceNode; level: GainNode; cue: Cue };
   private on = false;
   private wait = 1;
 
@@ -32,6 +37,8 @@ export class Score {
     this.out.gain.value = 0;
     const press = c.createDynamicsCompressor();
     this.out.connect(press).connect(c.destination);
+    this.fallback = c.createGain();
+    this.fallback.connect(this.out);
     this.echo = c.createDelay(2);
     this.echo.delayTime.value = 0.62;
     const fb = c.createGain();
@@ -39,10 +46,10 @@ export class Score {
     const damp = c.createBiquadFilter();
     damp.frequency.value = 1800;
     this.echo.connect(damp).connect(fb).connect(this.echo);
-    damp.connect(this.out);
+    damp.connect(this.fallback);
     const lp = c.createBiquadFilter();
     lp.frequency.value = 1100;
-    lp.connect(this.out);
+    lp.connect(this.fallback);
     lp.connect(this.echo);
     for (let i = 0; i < 4; i++) {
       const g = c.createGain(), o = c.createOscillator(), o2 = c.createOscillator();
@@ -63,7 +70,7 @@ export class Score {
     this.low = c.createOscillator();
     this.lowG = c.createGain();
     this.lowG.gain.value = 0;
-    this.low.connect(this.lowG).connect(this.out);
+    this.low.connect(this.lowG).connect(this.fallback);
     this.low.start();
     const buf = c.createBuffer(1, c.sampleRate * 4, c.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -82,13 +89,62 @@ export class Score {
   toggle() {
     this.on = !this.on;
     if (this.on) void this.c.resume();
+    else {
+      this.request?.abort();
+      this.cue = undefined;
+      this.fadeOut();
+    }
     this.out.gain.setTargetAtTime(this.on ? 0.55 : 0, this.c.currentTime, 0.5);
     return this.on;
   }
 
+  private fadeOut() {
+    const current = this.playing;
+    if (!current) return;
+    const t = this.c.currentTime;
+    current.level.gain.setTargetAtTime(0, t, .22);
+    current.source.stop(t + 1.5);
+    this.playing = undefined;
+  }
+
+  private async change(cue: Cue) {
+    this.cue = cue;
+    this.request?.abort();
+    if (this.playing?.cue === cue) return;
+    const request = this.request = new AbortController();
+    const c = this.c;
+    try {
+      const response = await fetch(`/music/${cue}.mp3`, { signal: request.signal, priority: "low" });
+      if (!response.ok) throw Error("Cue unavailable");
+      const buffer = await c.decodeAudioData(await response.arrayBuffer());
+      // Audio decoding cannot be aborted. An interrupted jump can finish late.
+      if (request.signal.aborted) return;
+      const source = c.createBufferSource(), level = c.createGain();
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(level).connect(this.out);
+      source.onended = () => { source.disconnect(); level.disconnect(); };
+      this.fadeOut();
+      this.playing = { source, level, cue };
+      level.gain.value = 0;
+      level.gain.setTargetAtTime(.87, c.currentTime, .28);
+      this.fallback.gain.setTargetAtTime(0, c.currentTime, .24);
+      source.start();
+    } catch {
+      if (request.signal.aborted) return;
+      this.fadeOut();
+      this.fallback.gain.setTargetAtTime(1, c.currentTime, .24);
+    }
+  }
+
   update(act: ActId, p: number, dt: number) {
     if (!this.on) return;
+    const cue = act === "tesseract" && p >= .42 ? "room" : act;
+    if (cue !== this.cue) void this.change(cue);
     const m = MOOD[act](p), t = this.c.currentTime;
+    this.wind.gain.setTargetAtTime(m.wind, t, 0.6);
+    this.windF.frequency.setTargetAtTime(m.windHz * (1 + 0.25 * Math.sin(t * 0.4)), t, 0.4);
+    if (this.playing) return;
     this.pad.forEach((v, i) => {
       const f = m.root * 2 ** (m.chord[i]! / 12);
       v.o.frequency.setTargetAtTime(f, t, 0.9);
@@ -96,8 +152,6 @@ export class Score {
     });
     this.low.frequency.setTargetAtTime(m.root / 2, t, 1);
     this.lowG.gain.setTargetAtTime(m.low, t, 0.6);
-    this.wind.gain.setTargetAtTime(m.wind, t, 0.6);
-    this.windF.frequency.setTargetAtTime(m.windHz * (1 + 0.25 * Math.sin(t * 0.4)), t, 0.4);
     this.wait -= dt;
     if (this.wait < 0 && m.bell > 0) {
       this.wait = 0.8 + Math.random() * 2.4;
@@ -108,13 +162,15 @@ export class Score {
       g.gain.linearRampToValueAtTime(0.06 * m.bell, t + 0.02);
       g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6);
       o.connect(g).connect(this.echo);
-      g.connect(this.out);
+      g.connect(this.fallback);
       o.start(t);
       o.stop(t + 2.7);
     }
   }
 
   stop() {
+    this.request?.abort();
+    this.fadeOut();
     void this.c.close();
   }
 }
