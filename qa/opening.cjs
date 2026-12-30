@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
   const browser = await chromium.launch({channel:"chrome",args:["--force-high-performance-gpu"]});
   try {
     const page = await browser.newPage({viewport:{width:1920,height:1080}});
-    await page.goto("http://127.0.0.1:3210/?motion=1&fixed&freeze&debug=shaders&tier=high&act=home&p=0");
+    await page.goto((process.env.QA_URL || "http://127.0.0.1:3210/")+"?motion=1&fixed&freeze&debug=shaders&tier=high&act=home&p=0");
     await page.addStyleTag({content:".top,.debug-panel,.beats,.pins,.rail,.chapter-menu{display:none!important}"});
     for(const [suffix,width,height] of [["",1920,1080],["-portrait",900,1948]]) {
       await page.setViewportSize({width,height});
