@@ -97,7 +97,7 @@ Passed: type check; ESLint with no errors (five style warnings); model validatio
 
 The first version of this report said every scene recovers. That was wrong: the black hole chapter was not covered and stayed white. The tries were also used up within 0.3 s, too fast after a real crash, when the browser refuses new graphics for a moment.
 
-Now every chapter, including the black hole, fades to black, rebuilds and carries on. It tries after 0.25, 1.5 and 4 s, up to three times per visit, and then shows the still page. The black hole engine itself was not changed. With Chrome's graphics process really crashed, the ocean came back in 2.9 to 6.0 s and the black hole in 3.4 to 4.3 s. `qa/recover.cjs` covers both.
+Now every chapter, including the black hole, fades to black, rebuilds and carries on. It tries after 0.25, 1.5 and 4 s, up to three times in a row, and then reloads the page (see the next section; it used to show a still page). The black hole engine itself was not changed. With Chrome's graphics process really crashed, the ocean came back in 2.9 to 6.0 s and the black hole in 3.4 to 4.3 s. `qa/recover.cjs` covers both.
 
 **Known limit.** Jumping through four chapters within a second at the forced high setting on Intel, with about 1.7 GB of memory left, usually crashes the graphics. Chrome then blocks the page from 3D and visitors get the still page. The version before this change did the same. `qa/access.cjs`, which forces that setting, fails for this reason when memory is that low. With the medium setting, which the site picks on Intel, it passed twice in the same conditions.
 
