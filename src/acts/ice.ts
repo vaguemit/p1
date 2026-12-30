@@ -1,6 +1,7 @@
 /** Act 3. Our lander crosses frozen ridges, settles in blowing snow, and leaves again. */
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
+import { cue, passes } from "@/stage/cues";
 import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
 import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
@@ -20,7 +21,7 @@ export const createIce: ActFactory = (canvas, tier) => {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(36, 1, 0.3, 9000);
   const grade = new Grade(renderer, tier), pointer = new Pointer();
-  let p = 0, W = 1, H = 1, FLOOR = 0, craftBody: THREE.Object3D = new THREE.Group();
+  let p = 0, heard = 0, W = 1, H = 1, FLOOR = 0, craftBody: THREE.Object3D = new THREE.Group();
   const u = { uT: { value: 0 }, uUp: { value: 0 }, uSun: { value: new THREE.Vector3(0.55, 0.3, -0.78).normalize() }, uBlow: { value: 0 }, uCam: { value: new THREE.Vector3() }, uFloor: { value: 0 }, tSmoke: { value: null as THREE.Texture | null } };
   const cold = { value: 0 }, hot = { value: 0 }, steps_ = tier.name === "high" ? 7 : 4;
   let sheets: Awaited<ReturnType<typeof loadShatter>> | null = null;
@@ -318,6 +319,10 @@ export const createIce: ActFactory = (canvas, tier) => {
     },
     frame(dt, t) {
       pointer.step(dt);
+      if (passes(heard, p, 0.348)) cue("crack", 1, -0.2);
+      if (passes(heard, p, 0.362)) cue("crack", 0.5, 0.3);
+      if (passes(heard, p, 0.785)) cue("crack", 0.35, 0.1);
+      heard = p;
       const next = CUTS.filter((c) => p > c).length;
       if (next !== take) {
         take = next;
