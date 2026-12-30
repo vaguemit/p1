@@ -718,7 +718,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const turn = take === 1 && !home ? drive(p) - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
     if (combine && !home) {
-      if (take === 0) combine.position.set(lerp(-50, -36, 1 - ramp(W/H,.5,1.45)), .015, u.uCross.value - 3.2); // far off, at the end of its own track
+      if (take === 0) combine.position.set(lerp(-64, -36, 1 - ramp(W/H,.5,1.45)), .015, u.uCross.value - 3.2); // far off, at the end of its own track
       else combine.position.set(-6.7, .015, S - 116);
       combine.rotation.y = take === 0 ? 1.4 : .22;
       combine.visible = take < 2 && combine.position.z < 12;
@@ -791,6 +791,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       lerp(-29, -13, chase) + Math.sin(t*.33)*.77 - leave*70 - narrow*21 - (take === 2 ? 26 : 0),
     );
     drone.rotation.set(.075 - .15*chase - .12*leave, Math.PI - .51*Math.cos(9*p+.7) - leave*.4, bank, "YXZ");
+    drone.scale.setScalar(view === 0 && !home ? .62 : 1); // from this height it is a small thing over the field
     if (take === 0) {
       // level beside the truck, over the crop
       const s = p / AIR;
