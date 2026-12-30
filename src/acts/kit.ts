@@ -68,8 +68,11 @@ export function makeRenderer(canvas: HTMLCanvasElement, tier: Tier, context: THR
 }
 
 /** Resolve once the driver has finished every shader, without ever blocking on it. */
-export async function shadersReady(r: THREE.WebGLRenderer) {
-  const pending = () => r.info.programs?.some((x) => !(x as unknown as { isReady(): boolean }).isReady());
+export async function shadersReady(r: THREE.WebGLRenderer, start = 0) {
+  // A lighting bake need only wait for programs it just submitted. The
+  // scene and post-processing shaders can continue linking in parallel.
+  const programs = r.info.programs?.slice(start);
+  const pending = () => programs?.some((x) => !(x as unknown as { isReady(): boolean }).isReady());
   while (!r.getContext().isContextLost() && pending()) await new Promise((next) => setTimeout(next, 12));
 }
 
@@ -141,6 +144,7 @@ export async function warmUp(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: TH
 
 /** Light a scene with the pre-filtered view of a small one. disposeAll frees the result. */
 export async function lightFrom(r: THREE.WebGLRenderer, scene: THREE.Scene, from: THREE.Scene, blur = 0) {
+  const start = r.info.programs?.length;
   let pm = pmrems.get(r);
   const hdr = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
   r.setRenderTarget(hdr);
@@ -155,7 +159,7 @@ export async function lightFrom(r: THREE.WebGLRenderer, scene: THREE.Scene, from
   for (const m of [inner._ggxMaterial, blur ? inner._blurMaterial : null])
     if (m) r.compile(new THREE.Mesh(new THREE.BufferGeometry(), m), new THREE.OrthographicCamera());
   r.setRenderTarget(null);
-  await shadersReady(r);
+  await shadersReady(r, start);
   const lit = pm.fromScene(from, blur, 0.1, 100);
   hdr.dispose();
   scene.environment = lit.texture;
@@ -192,9 +196,10 @@ export async function bake(r: THREE.WebGLRenderer, target: THREE.WebGLRenderTarg
   const scene = new THREE.Scene(), cam = new THREE.Camera();
   scene.add(quad);
   r.setRenderTarget(target);
+  const start = r.info.programs?.length;
   r.compile(scene, cam);
   r.setRenderTarget(null);
-  await shadersReady(r);
+  await shadersReady(r, start);
   r.setRenderTarget(target);
   r.render(scene, cam);
   r.setRenderTarget(null);
@@ -203,6 +208,9 @@ export async function bake(r: THREE.WebGLRenderer, target: THREE.WebGLRenderTarg
 }
 
 const gradeFrag = /* glsl */ `
+  // These render targets have only level zero. Explicit LOD lets the
+  // driver skip fetches inside divergent branches (blur, occlusion, rays).
+  vec4 sampleRT(sampler2D tex, vec2 uv){ return textureLod(tex, uv, 0.); }
   uniform sampler2D tColor, tBloom, tDepth, tNear, tGlow, tHalo;
   uniform float uOcclude, uBounce, uShutter, uAberration, uBend, uHalation, uFlare, uRays, uMirage;
   uniform vec2 uRaysAt; uniform vec4 uHaze[3]; uniform vec4 uMover[2]; uniform mat4 uMoved[2], uWorld, uWas; uniform vec3 uDrift;
@@ -211,7 +219,7 @@ const gradeFrag = /* glsl */ `
   uniform vec2 uRes, uStreakAt;
   varying vec2 vUv;
   float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
-  float viewZ(vec2 uv){ float d = texture2D(tDepth, uv).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
+  float viewZ(vec2 uv){ float d = sampleRT(tDepth, uv).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
   vec3 aces(vec3 v){
     v = mat3(.59719,.076,.0284,.35458,.90834,.13383,.04823,.01566,.83777) * v;
     v = (v * (v + .0245786) - .000090537) / (v * (.983729 * v + .4329510) + .238081);
@@ -236,7 +244,17 @@ const gradeFrag = /* glsl */ `
   // Occlusion and bounced light were gathered at half size. Mix the four nearest that lie on the same surface.
   vec4 around(vec2 uv, float z){
     vec4 s = vec4(0.); float w = 0.; vec2 e = 2.2 / uRes;
-    for (int i = 0; i < 4; i++) { vec2 p = uv + e * (vec2(i & 1, i >> 1) * 2. - 1.); float k = .002 + max(0., 1. - abs(viewZ(p) - z) / (z * .02 + .05)); s += texture2D(tNear, p) * k; w += k; }
+    float inv = 1. / (z * .02 + .05);
+    #pragma unroll_loop_start
+    for ( int i = 0; i < 4; i ++ ) {
+      {
+        vec2 p = uv + e * (vec2(UNROLLED_LOOP_INDEX & 1, UNROLLED_LOOP_INDEX >> 1) * 2. - 1.);
+        float k = .002 + max(0., 1. - abs(viewZ(p) - z) * inv);
+        s += sampleRT(tNear, p) * k;
+        w += k;
+      }
+    }
+    #pragma unroll_loop_end
     return s / w;
   }
   float coc(float z){ return clamp(abs(z - uFocus) / z * uAperture, 0., 1.); }
@@ -247,12 +265,14 @@ const gradeFrag = /* glsl */ `
     vec2 off = vUv - .5; float rim = dot(off, off);
     // a real lens bows straight lines very slightly outwards
     vec2 at = .5 + off * (1. + uBend * rim) / (1. + uBend * .5);
-    float raw = texture2D(tDepth, at).x, zv = uNear * uFar / (uFar - raw * (uFar - uNear));
-    vec2 wob = shimmer(at, zv); at += wob;
-    vec3 c = texture2D(tColor, at).rgb, first = c;
+    float raw = sampleRT(tDepth, at).x, zv = uNear * uFar / (uFar - raw * (uFar - uNear));
+    vec2 wob = vec2(0.);
+    if (uMirage > 0. || uHaze[0].z + uHaze[1].z + uHaze[2].z > 0.) wob = shimmer(at, zv);
+    at += wob;
+    vec3 c = sampleRT(tColor, at).rgb, first = c;
     if (uShutter > 0.) {
       vec2 v = smear(at, raw);
-      if (dot(v * uRes, v * uRes) > 1.44) { float j = hash(gl_FragCoord.xy + fract(uTime) * 37.); vec3 s = vec3(0.); for (int i = 0; i < SMEAR; i++) s += texture2D(tColor, at - v * ((float(i) + j) / float(SMEAR) - .5)).rgb; c = s / float(SMEAR); }
+      if (dot(v * uRes, v * uRes) > 1.44) { float j = hash(gl_FragCoord.xy + fract(uTime) * 37.); vec3 s = vec3(0.); for (int i = 0; i < SMEAR; i++) s += sampleRT(tColor, at - v * ((float(i) + j) / float(SMEAR) - .5)).rgb; c = s / float(SMEAR); }
     }
     #ifdef DOF
     if (uAperture > .001) {
@@ -265,13 +285,13 @@ const gradeFrag = /* glsl */ `
         float z = viewZ(uv), r = coc(z);
         float k = z < z0 - .4 ? r : min(r, r0);
         float in_ = smoothstep(rad - .12, rad + .12, k + .001);
-        s += texture2D(tColor, uv).rgb * in_; w += in_;
+        s += sampleRT(tColor, uv).rgb * in_; w += in_;
       }
       c = s / w;
     }
     #endif
     // glass bends blue more than red, and only towards the edge of the frame
-    if (uAberration > 0.) { vec2 s = off * rim * uAberration; c.r = max(0., c.r + texture2D(tColor, at + s).r - first.r); c.b = max(0., c.b + texture2D(tColor, at - s).b - first.b); }
+    if (uAberration > 0.) { vec2 s = off * rim * uAberration; c.r = max(0., c.r + sampleRT(tColor, at + s).r - first.r); c.b = max(0., c.b + sampleRT(tColor, at - s).b - first.b); }
     if (uOcclude > 0. && raw < 1.) {
       vec4 n = around(at, zv); c *= mix(1., n.a, uOcclude);
       c += c / (dot(c, vec3(.3, .6, .1)) + .12) * n.rgb * uBounce;
@@ -282,21 +302,21 @@ const gradeFrag = /* glsl */ `
     #endif
     if (uStreak > .001) {
       vec2 d = (vUv - uStreakAt) * uStreak; vec3 s = c; float j = hash(gl_FragCoord.xy + uTime);
-      for (int i = 1; i < 9; i++) s += texture2D(tColor, vUv - d * (float(i) + j - .5) / 8.).rgb;
+      for (int i = 1; i < 9; i++) s += sampleRT(tColor, vUv - d * (float(i) + j - .5) / 8.).rgb;
       c = s / 9.;
     }
-    c += texture2D(tBloom, at).rgb * uBloom;
+    c += sampleRT(tBloom, at).rgb * uBloom;
     // Light that goes through the film, bounces off its back and returns through the red layer.
-    c += texture2D(tGlow, at).rgb * vec3(1., .26, .07) * uHalation;
+    c += sampleRT(tGlow, at).rgb * vec3(1., .26, .07) * uHalation;
     if (uFlare > 0.) {
       vec3 g = vec3(0.);
-      for (int i = 0; i < 4; i++) { float k = -(.35 + .42 * float(i)); vec2 p = .5 + off * k, e = p - .5; vec3 h = texture2D(tHalo, p).rgb; g += min(h, 2.) * smoothstep(.5, .1, length(e)) * (i == 0 ? vec3(.5, .8, 1.) : i == 1 ? vec3(1., .72, .4) : i == 2 ? vec3(.45, 1., .8) : vec3(.9, .5, 1.)); }
-      vec2 ring = normalize(off + 1e-5) * .42; g += min(texture2D(tHalo, .5 - off + ring * .9).rgb, 2.) * vec3(1., .8, .6) * smoothstep(.12, 0., abs(length(off * vec2(uRes.x / uRes.y, 1.)) - .46)) * .6;
+      for (int i = 0; i < 4; i++) { float k = -(.35 + .42 * float(i)); vec2 p = .5 + off * k, e = p - .5; vec3 h = sampleRT(tHalo, p).rgb; g += min(h, 2.) * smoothstep(.5, .1, length(e)) * (i == 0 ? vec3(.5, .8, 1.) : i == 1 ? vec3(1., .72, .4) : i == 2 ? vec3(.45, 1., .8) : vec3(.9, .5, 1.)); }
+      vec2 ring = normalize(off + 1e-5) * .42; g += min(sampleRT(tHalo, .5 - off + ring * .9).rgb, 2.) * vec3(1., .8, .6) * smoothstep(.12, 0., abs(length(off * vec2(uRes.x / uRes.y, 1.)) - .46)) * .6;
       c += g * uFlare;
     }
     if (uRays > .001) {
       vec2 d = (uRaysAt - at) * .85 / 12.; vec3 s = vec3(0.); float j = hash(gl_FragCoord.xy + 3.), k = 1.;
-      for (int i = 0; i < 12; i++) { s += min(texture2D(tGlow, at + d * (float(i) + j)).rgb, 3.) * k; k *= .9; }
+      for (int i = 0; i < 12; i++) { s += min(sampleRT(tGlow, at + d * (float(i) + j)).rgb, 3.) * k; k *= .9; }
       c += s / 12. * uRays;
     }
     c = aces(c * uExposure / .6);
@@ -336,7 +356,7 @@ const nearFrag = /* glsl */ `
       float f = (float(i) + j) / float(TAPS), a = f * 6.2831853 * 3. + j * 6.2831853;
       vec2 uv = vUv + vec2(cos(a) * uLens.y / uLens.x, sin(a)) * size * (f + .04); float q = zAt(uv);
       vec3 v = pos(uv, q) - P; float d2 = dot(v, v), k = max(0., 1. - d2 / (uReach * uReach)); k *= max(0., dot(v, N) - z * .0022) / sqrt(d2 + 1e-5);
-      shut += k; light += min(texture2D(tColor, uv).rgb, 3.) * k;
+      shut += k; if (k > 0.) light += min(textureLod(tColor, uv, 0.).rgb, 3.) * k;
     }
     float open = 1. - min(shut * 1.7 / float(TAPS), .85), fade = 1. - smoothstep(uReach * 90., uReach * 220., z);
     if (uSunLen > 0. && dot(N, uSunV) > .04) {
@@ -353,6 +373,11 @@ const nearFrag = /* glsl */ `
 
 /** HDR render, bloom, optional depth of field, then one filmic grade. */
 const spot = new THREE.Vector3(), vp = new THREE.Matrix4();
+// A renderer lives across chapter changes. Hand its largest allocations
+// straight to the next grade, never to a different or interrupted context.
+const gradeBuffers = new WeakMap<THREE.WebGLRenderer, {
+  rt: THREE.WebGLRenderTarget; bloom: UnrealBloomPass; near: THREE.WebGLRenderTarget;
+}>();
 export class Grade {
   readonly u: Record<string, THREE.IUniform>;
   private rt: THREE.WebGLRenderTarget;
@@ -371,14 +396,16 @@ export class Grade {
   /** fog.glsl must define vec4 volume(vec2 uv, float viewDepth, float jitter): light added, and how much of the scene survives. */
   constructor(private r: THREE.WebGLRenderer, private tier: Tier, fog?: { glsl: string; uniforms: Record<string, THREE.IUniform> }) {
     this.fog = !!fog;
-    const depth = new THREE.DepthTexture(4, 4);
+    const previous = gradeBuffers.get(r);
+    gradeBuffers.delete(r);
+    const depth = previous?.rt.depthTexture ?? new THREE.DepthTexture(4, 4);
     depth.type = THREE.UnsignedIntType;
-    this.rt = new THREE.WebGLRenderTarget(4, 4, {
+    this.rt = previous?.rt ?? new THREE.WebGLRenderTarget(4, 4, {
       type: THREE.HalfFloatType,
       samples: tier.name === "high" ? 4 : 2,
       depthTexture: depth,
     });
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(4, 4), 1, 0.55, 1.0);
+    this.bloom = previous?.bloom ?? new UnrealBloomPass(new THREE.Vector2(4, 4), 1, 0.55, 1.0);
     // The eleven bloom targets only receive fullscreen draws. No depth attachment
     // is needed to preserve the Gaussian kernels or the HDR colour format.
     const targets = this.bloom as unknown as {
@@ -392,7 +419,7 @@ export class Grade {
     // invisible draw there would make the driver resolve the whole anti-aliased buffer again.
     const { _fsQuad: sheet, blendMaterial } = this.bloom as unknown as { _fsQuad: FullScreenQuad; blendMaterial: THREE.Material };
     const draw = sheet.render.bind(sheet);
-    sheet.render = (to) => { if (sheet.material !== blendMaterial) draw(to); };
+    if (!previous) sheet.render = (to) => { if (sheet.material !== blendMaterial) draw(to); };
     this.black = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.black.needsUpdate = true;
     this.u = {
@@ -425,7 +452,7 @@ export class Grade {
       uHaze: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
     };
     if (tier.post) {
-      const rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+      const rt = previous?.near ?? new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
       const u = { tColor: this.u.tColor!, tDepth: this.u.tDepth!, uNear: this.u.uNear!, uFar: this.u.uFar!, uReach: { value: 1 }, uSunLen: { value: 0 }, uLens: { value: new THREE.Vector4() }, uSunV: { value: new THREE.Vector3() }, uRes: { value: new THREE.Vector2() } };
       this.gather = { rt, u, quad: new FullScreenQuad(new THREE.ShaderMaterial({
         uniforms: u, defines: tier.name === "high" ? { TAPS: 14, STEPS: 9 } : { TAPS: 7, STEPS: 5 }, depthTest: false, depthWrite: false, toneMapped: false,
@@ -477,6 +504,12 @@ export class Grade {
       return;
     }
     this.compileHDR(scene, cam);
+    this.preparePost(cam);
+  }
+
+  preparePost(cam: THREE.Camera) {
+    if (!this.tier.post) return;
+    const r = this.r;
     // The scene gains meshes during loading. The fixed post stack does not.
     if (this.postPrepared) return;
     this.postPrepared = true;
@@ -491,12 +524,13 @@ export class Grade {
     r.compile(sheet([this.quad.material as THREE.Material]), cam);
   }
 
-  /** Compile and upload the scene, then run the finishing passes once. */
+  /** Compile the effects and upload the scene before the first live draw. */
   async warm(scene: THREE.Scene, cam: THREE.PerspectiveCamera) {
     // A single traversal also compiles invisible meshes and all material slots.
     this.prepare(scene, cam);
     await warmUp(this.r, scene, cam, { into: this.tier.post ? this.rt : null });
-    this.render(new THREE.Scene(), cam, 0);
+    // The real first frame runs behind the curtain. An empty render here
+    // would resolve MSAA and run every effect at full size a second time.
     await caughtUp(this.r);
   }
 
@@ -610,17 +644,15 @@ export class Grade {
   set reach(metres: number) { if (this.gather) this.gather.u.uReach!.value = metres; }
 
   dispose() {
-    if (this.gather) { this.gather.rt.dispose(); retire(this.r, this.gather.quad.material as THREE.Material); this.gather.quad.dispose(); }
-    this.rt.depthTexture?.dispose();
-    this.rt.dispose();
-    // UnrealBloomPass.dispose would delete its shaders; free only its buffers.
-    const b = this.bloom as unknown as {
-      renderTargetsHorizontal: THREE.WebGLRenderTarget[]; renderTargetsVertical: THREE.WebGLRenderTarget[]; renderTargetBright: THREE.WebGLRenderTarget;
-      materialHighPassFilter: THREE.Material; separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; blendMaterial: THREE.Material; _fsQuad: FullScreenQuad;
-    };
-    for (const x of [...b.renderTargetsHorizontal, ...b.renderTargetsVertical, b.renderTargetBright]) x.dispose();
-    for (const m of [b.materialHighPassFilter, ...b.separableBlurMaterials, b.compositeMaterial, b.blendMaterial]) retire(this.r, m);
-    b._fsQuad.dispose();
+    if (this.gather && !this.r.getContext().isContextLost()) {
+      gradeBuffers.set(this.r, { rt: this.rt, bloom: this.bloom, near: this.gather.rt });
+      retire(this.r, this.gather.quad.material as THREE.Material);
+      this.gather.quad.dispose();
+    } else {
+      this.gather?.rt.dispose();
+      this.rt.dispose();
+      this.bloom.dispose();
+    }
     this.black.dispose();
     retire(this.r, this.quad.material as THREE.Material);
     this.quad.dispose();
@@ -818,6 +850,13 @@ export function disposeAll(r: THREE.WebGLRenderer, ...scenes: THREE.Object3D[]) 
   if (shared.get(r.domElement) === r && !r.getContext().isContextLost() && keepCanvas(r.domElement)) {
     r.setRenderTarget(null);
     return;
+  }
+  const buffers = gradeBuffers.get(r);
+  if (buffers) {
+    buffers.rt.dispose();
+    buffers.bloom.dispose();
+    buffers.near.dispose();
+    gradeBuffers.delete(r);
   }
   shared.delete(r.domElement);
   pmrems.get(r)?.dispose();
