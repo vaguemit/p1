@@ -30,6 +30,11 @@ h1, h2, h3 { font-family: var(--font-display), sans-serif; font-weight: 400; tex
 @keyframes melt { from { opacity: 0; } to { opacity: .94; } }
 .opening { position: absolute; inset: 0; }
 .opening img { width: 100%; height: 100%; object-fit: cover; }
+/* The opening picture stays up when the 3D has to be started by hand or is being tried again. */
+.notice { position: absolute; left: 50%; bottom: 12vh; width: min(460px, 86vw); transform: translateX(-50%); text-align: center; pointer-events: auto; text-shadow: 0 1px 14px rgba(4, 7, 9, 0.9); }
+.notice::before { content: ""; position: absolute; z-index: -1; inset: -70% -40%; background: radial-gradient(closest-side, rgba(4, 7, 9, 0.62), rgba(4, 7, 9, 0)); }
+.notice button { margin-top: 18px; padding: 11px 22px; font: 500 15px var(--font-display), sans-serif; background: rgba(5, 6, 7, 0.55); border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 3px; transition: background 0.25s; }
+.notice button:hover { background: rgba(5, 6, 7, 0.85); }
 .load::after { content: ""; position: absolute; inset: 0; background: var(--lamp); transform: scaleX(var(--f, 0)); transform-origin: left; transition: transform 0.5s ease-out; }
 
 .top { position: fixed; z-index: 40; inset: 0 0 auto; display: flex; justify-content: space-between; align-items: baseline; padding: 24px var(--gut); font-family: var(--font-display), sans-serif; font-size: 15px; text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45); }
@@ -124,18 +129,6 @@ h1, h2, h3 { font-family: var(--font-display), sans-serif; font-weight: 400; tex
 .paper dd { margin: 0; }
 @media (max-width: 560px) { .paper dl > div { grid-template-columns: 1fr; gap: 2px; } }
 
-.still section { position: relative; padding: 9vh var(--gut); }
-.still .copy { max-width: 640px; margin: 0 auto; }
-.still .lead-in { min-height: 92vh; display: grid; align-items: end; padding-top: 50vh; }
-.still .lead-in img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.still .lead-in::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, rgba(5, 6, 7, 0.86) 82%, #050607); }
-.still .copy { position: relative; z-index: 1; width: 100%; }
-.still h1 { font-size: clamp(52px, 11vw, 120px); font-weight: 300; letter-spacing: -0.035em; line-height: 1; }
-.still h2 { font-size: clamp(30px, 5vw, 48px); letter-spacing: -0.02em; line-height: 1.08; margin-bottom: 12px; }
-.still ul { padding-left: 1.1em; margin: 14px 0; color: var(--dim); }
-.still .job { margin-top: 20px; }
-.still dt { color: var(--lamp); font-family: var(--font-display), sans-serif; margin-top: 12px; }
-.still .contact { margin-top: 22px; }
 
 .beat.on-home.center { top: 22%; }
 .beat.on-home h1 { font-size: clamp(45px, 7vw, 118px); }
