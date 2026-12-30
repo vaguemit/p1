@@ -372,14 +372,15 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   let p=0;
   return {
     async load(report){
-      u.tSmoke.value=await loadSmoke();
-      report(.4);
+      const smoke = loadSmoke();
+      grade.preparePost(cam);
       // Light from the sky and the sunlit apron, for the metal to reflect.
       const around=new THREE.Scene(), ball=new THREE.Mesh(new THREE.SphereGeometry(20,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,toneMapped:false,
         vertexShader:"varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
         fragmentShader:"varying vec3 d; void main(){ vec3 n=normalize(d); vec3 c=n.y>0.?mix(vec3(.80,.67,.54),vec3(.16,.24,.36),pow(n.y,.5)):vec3(.27,.22,.18); c+=vec3(5.,3.7,2.4)*pow(max(dot(n,normalize(vec3(78.,30.,-21.))),0.),60.); gl_FragColor=vec4(c,1.); }"}));
       around.add(ball);
-      await lightFrom(renderer,scene,around,.02);
+      [u.tSmoke.value] = await Promise.all([smoke, lightFrom(renderer,scene,around,.02)]);
+      report(.4);
       ball.geometry.dispose();
       heights.forEach((_,i)=>{ends(i);lines.add(from,plug,1.22);});
       lines.settle(wind);
