@@ -18,6 +18,8 @@ const nextConfig = {
 
   // Asset Optimization
   experimental: {
+    // Preview builds share the machine with test browsers: one worker keeps their memory small.
+    ...(process.env.MIT_PREVIEW === "1" ? { cpus: 1, webpackBuildWorker: false } : {}),
     // Tree shake heavy libraries
     optimizePackageImports: [
       "lucide-react",

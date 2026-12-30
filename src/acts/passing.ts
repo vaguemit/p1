@@ -52,7 +52,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         c += vec3(.34,.10,.09) * (soft(g, line * .70, .045) + soft(g, line * .83, .03)) * .22;
         c += vec3(1.6,.30,.07) * soft(g, line * 1.62, .022) + vec3(.55,.05,.02) * soft(g, line * 1.62, .05) * .5;
         float ring = length((g - line * 1.96) * vec2(1.18, 1.)), wob = .02 * vn(vec2(a * 3., 1.));
-        c += vec3(.16,.050,.055) * exp(-pow((ring - .235 - wob) / .045, 2.)) * .30 + vec3(.012,.020,.085) * exp(-pow((ring - .16) / .06, 2.)) * .42;
+        c += vec3(.16,.050,.055) * exp(-pow((ring - .235 - wob) / .045, 2.)) * .13 + vec3(.012,.020,.085) * exp(-pow((ring - .16) / .06, 2.)) * .15;
         gl_FragColor = vec4(c * go, 1.); ${TONE} }`,
   }));
   glass.frustumCulled = false;
@@ -170,7 +170,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
       }
       look.value.setFromMatrix4(cam.matrixWorld);
       grade.u.uBloom!.value = take === 0 ? .16 : take === 1 ? .06 : .22;
-      grade.u.uFade!.value = Math.max(1-ramp(Math.abs(p-CLOSE),0,.022),1-ramp(Math.abs(p-ALONE),0,.022),.5*window4(p,-1,-1,0,.03));
+      grade.u.uFade!.value = Math.max(1-ramp(Math.abs(p-CLOSE),0,.010),1-ramp(Math.abs(p-ALONE),0,.010),.5*window4(p,-1,-1,0,.03));
       grade.render(scene,cam,t);
     },
     dispose() { grade.dispose(); disposeAll(renderer,scene); },
