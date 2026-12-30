@@ -104,7 +104,9 @@ h1, h2, h3 { font-family: var(--font-display), sans-serif; font-weight: 400; tex
   .top { padding-top: 16px; font-size: 14px; }
 }
 @media (max-height: 640px) and (min-aspect-ratio: 11/10) {
-  .beat ul, .beat .job p:last-child { display: none; }
+  .beat ul, .beat .job p + p { display: none; }
+  .beat.on-tesseract:has(dl) { width: min(560px, 50vw); }
+  .beat.on-tesseract dl { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; }
 }
 
 .paper { max-width: 760px; margin: 0 auto; padding: 56px var(--gut) 120px; }
@@ -187,5 +189,18 @@ html:has(.index-panel[open]) { overflow: hidden; }
   .beat.on-home.center { top: 30%; }
   .beat.on-home h1 { font-size: 42px; }
   .beat.center .lead { margin-top: 6px; font-size: 15px; }
-  .beat .job { font-size: 13px; margin-top: 7px; }
+  .beat .job { font-size: 13px; margin-top: 7px; line-height: 1.3; }
+  .beat .job h3 { font-size: 15px; }
+  .beat .job .when { font-size: 12.5px; margin: 0; }
+  /* a phone on its side: everything on the page must fit in the height that is left */
+  .beat.on-tesseract.left, .beat.on-tesseract.right { top: 52%; width: 54vw; font-size: 13px; line-height: 1.34; }
+  .beat.on-tesseract h2:not(.whisper) { font-size: 24px; margin-bottom: 6px; }
+  .beat.on-tesseract .lead { font-size: 13.5px; }
+  .beat.on-tesseract p + p { margin-top: 5px; }
+  .beat.on-tesseract dl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 18px; margin: 0 0 7px; }
+  .beat.on-tesseract dt { font-size: 12.5px; }
+  .beat.on-tesseract dd { font-size: 13px; line-height: 1.3; margin: 0; }
+  .beat.on-tesseract .contact { margin-top: 6px; gap: 2px 20px; font-size: 14px; }
+  .beat.on-tesseract .contact a { padding: 9px 0; }
+  .beat.on-tesseract .contact a.primary { padding: 9px 16px; }
 }
