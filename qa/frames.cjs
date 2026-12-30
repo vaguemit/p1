@@ -22,7 +22,7 @@ const chapters = acts.flatMap(([, act, height], i) => {
     ? [{ act, label: act, start, end: split }, { act, label: "room", start: split, end: start + length }]
     : [{ act, label: act, start, end: start + length }];
 });
-assert.equal(chapters.length, 10);
+assert.equal(chapters.length, 11);
 
 async function sweep({ start, end, label, act }) {
   const tick = () => new Promise(resolve => requestAnimationFrame(resolve));
