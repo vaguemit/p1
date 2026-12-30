@@ -114,7 +114,7 @@ At fixed scroll the Endurance turns in docking, Saturn, wormhole and black hole 
 
 **Differences that remain:** the Saturn close-up has rings across the top but only their shadow at the bottom, and is less pink. The truck model is a single cab; the reference shows four doors.
 
-**Checks on this build:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, three times this computer had run out of memory. Sound, music and accessibility were not run again.
+**Checks on this build:** types, lint, journey, movement, crash recovery and the 660-frame sweep pass. Frame rate at 1920 × 1080: Intel mid tier 48 to 52 fps in the chase and 60 in the wormhole, RTX high tier 60. The journey check first failed four times: once it was pointed at another server, once Node ran out of memory, and twice a scene did not load within 60 s while the computer was short of memory, which is the likely cause but not a proven one. Sound, music and accessibility were not run again.
 
 ## Not verified or incomplete
 
