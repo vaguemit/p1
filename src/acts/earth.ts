@@ -6,6 +6,7 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, weather } from "./effects";
 import { Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { readAway } from "./files";
 import { TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
 
 const ROAD = 2.75, EDGE = 3.95, TOP = 2.0;
@@ -178,19 +179,17 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     fragmentShader: `#define OCT 4\n${NOISE}${sky_} varying vec3 vD;
       void main(){ vec3 d = normalize(vD); vec3 c = skyCol(d);
         // Layered banks of wind-sheared cloud, fixed in sky space.
-        if (uDay < .5 && d.y > 0.) {
+        #ifdef FIELD
+        if (d.y > 0.) {
           vec2 wind = d.xz / (d.y + .115) * vec2(1.12, 2.6) + vec2(uT*.007, 0.);
           float billow = fbm(wind);
           float cloud = smoothstep(.43,.74,billow + .18*(fbm(wind*3.4)-.5));
-          #ifdef FIELD
             // Lit by the same sun: thin edges glow, thick middles shade themselves.
             float thick = fbm(wind + uSun.xz * .16), rim = pow(max(dot(d, uSun), 0.), 6.);
             vec3 body = mix(vec3(1.02,.97,.90), vec3(.50,.56,.66), smoothstep(.42,.80,thick)) + vec3(.75,.58,.36) * rim * (1. - cloud * .6);
             c = mix(c, body, cloud * .62 * smoothstep(.01,.16,d.y));
-          #else
-          c = mix(c, vec3(.81,.83,.86)*(.82+.45*billow), cloud*.57*smoothstep(.006,.14,d.y));
-          #endif
         }
+        #endif
         // Neither shot reaches the stellar fade (uDay >= 1.35).
         if (d.y > .05) {
           gl_FragColor = vec4(c, 1.);
@@ -279,6 +278,12 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         // corn canopy: rows, plants, and broad patches, each fading to its average before it can alias
         float corn = smoothstep(${(EDGE - 0.05).toFixed(2)}, ${(EDGE + 0.05).toFixed(2)}, ax) * smoothstep(.02, .3, vTop) * (1. - yard(vW.xz));
         if (corn > 0.) {
+        #ifdef FIELD
+          // No canopy contribution below the first visible layer.
+          vec3 floor_ = mix(vec3(.105,.070,.042), vec3(.235,.170,.085), smoothstep(.52,.78, vn(q * vec2(9., 6.)))) * (.55 + .7 * vn(q * 31.));
+          if (vLift <= .35) alb = mix(alb, floor_, corn);
+          else {
+        #endif
         float rowNoise = vn(q * vec2(.46,.09)) - .5;
         float row = mix(.5, .5 + .5 * cos(q.x * 8.267 + rowNoise*1.65), 1. - smoothstep(.07,.29,px));
         float plant = mix(.5, vn(q * vec2(5.2, 4.4)), smoothstep(.3, .07, max(px, pz * .4)));
@@ -314,13 +319,14 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         can = mix(can, can*vec3(1.06,1.15,1.12), smoothstep(18.,65.,dist));
         can += vec3(.034,.027,.004)*pow(crown,4.)*smoothstep(8.,28.,dist);
         #ifdef FIELD
-          // Close by, the crop is real plants: this is only the soil and litter between them.
-          vec3 floor_ = mix(vec3(.105,.070,.042), vec3(.235,.170,.085), smoothstep(.52,.78, vn(q * vec2(9., 6.)))) * (.55 + .7 * vn(q * 31.));
           float lum = dot(can, vec3(.30,.59,.11));
           can = mix(can, lum * vec3(.80,1.13,.34), .72) * mix(.92, 1.06, patch_);
           can = mix(floor_, can, smoothstep(.35,.85,vLift));
         #endif
         alb = mix(alb, can, corn);
+        #ifdef FIELD
+          }
+        #endif
         }
         #ifndef FIELD
           vec2 trail = vW.xz - vec2(13.1,-16.);
@@ -337,7 +343,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           sh = 1. - canopySun(at);
           float inCrop = corn * (1. - smoothstep(.35,.85,vLift));
           sh = mix(sh, 0., corn * smoothstep(.35,.85,vLift));
-          A = A * mix(1., canopySky(at), inCrop) + canopyBounce(at, 0.) * .5 * inCrop;
+          if (inCrop > 0.) A = A * mix(1., canopySky(at), inCrop) + canopyBounce(at, 0.) * .5 * inCrop;
           if (uTurnDistance > 0. && vW.z > -3. && q.x < -2.7) {
             float lane = abs(q.x-pathX(vW.z));
             float tire = 1.-smoothstep(.10,.24,abs(lane-.88)+.055*(fine-.5));
@@ -380,7 +386,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }`,
   }));
   ground.frustumCulled = false;
-  if (!home) ground.renderOrder = 1;
+  ground.renderOrder = 1;
   scene.add(ground);
 
   // ---------- corn: rows are fixed in x, and wrap endlessly in z ----------
@@ -448,6 +454,11 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }`,
   });
   const cornSets: THREE.Mesh[] = [];
+  // The yard and wrap tests are per stalk, not per vertex. Compact the
+  // instance list once per camera change, keeping the seed order intact.
+  const selectRows: (() => void)[] = [];
+  const farmVP = new THREE.Matrix4(), lastFarmVP = new THREE.Matrix4();
+  const farmFrustum = new THREE.Frustum(), bounds = new THREE.Sphere(new THREE.Vector3(), 2.6);
   const NEAR = tier.name === "high" ? 13 : tier.name === "mid" ? 10 : 8;
   const sow = (full: boolean) => {
     const span = full ? NEAR + 14 : tier.name === "high" ? 102 : tier.name === "mid" ? 75 : 48, back = full ? 8 : 10;
@@ -684,10 +695,31 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     scene.environmentIntensity = day < 1 ? lerp(1, 0.75, day) : lerp(0.75, 0.1, day - 1);
   }
 
-  // The environment only needs the sun and the atmospheric lookup, so start
-  // its shaders with the model requests. Only one renderer owns this work.
+  // These two shots always start with the same environment. Load the
+  // original half floats and keep the live bake for unsupported browsers.
+  async function cachedLight() {
+    const bytes = (await readAway(home ? "/light/home.hdrz" : "/light/earth.hdrz"))?.bytes;
+    const size = 768*1024*8;
+    if (!bytes || bytes.byteLength !== size + (home ? 0 : 512*256*8)) return false;
+    const texture = (offset:number,w:number,h:number) => {
+      const t = new THREE.DataTexture(new Uint16Array(bytes,offset,w*h*4),w,h,THREE.RGBAFormat,THREE.HalfFloatType);
+      t.minFilter = t.magFilter = THREE.LinearFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+    const env = texture(0,768,1024);
+    env.mapping = THREE.CubeUVReflectionMapping;
+    scene.environment = env;
+    if (!home) {
+      const air = texture(size,512,256);
+      air.wrapS = THREE.RepeatWrapping;
+      u.tAir.value = air;
+    }
+    return true;
+  }
   async function prepareLight() {
     pose(0, 0);
+    if (process.env.NEXT_PUBLIC_BAKE_LIGHTING !== "1" && await cachedLight()) return;
     if (home) u.uDay.value = .6;
     else {
       airRT = await bakeAir(renderer, u.uSun.value);
@@ -707,6 +739,18 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const eb = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em);
     es.add(eb);
     await lightFrom(renderer, scene, es);
+    if (process.env.NEXT_PUBLIC_BAKE_LIGHTING === "1") {
+      const save = (rt: THREE.WebGLRenderTarget, name: string) => {
+        const pixels = new Uint16Array(rt.width*rt.height*4);
+        renderer.readRenderTargetPixels(rt,0,0,rt.width,rt.height,pixels);
+        const bytes = new Uint8Array(pixels.buffer);
+        let data="";
+        for(let i=0;i<bytes.length;i+=16384) data+=String.fromCharCode(...bytes.subarray(i,i+16384));
+        Object.assign(window,{ [name]: [rt.width,rt.height,btoa(data)] });
+      };
+      save(scene.userData.lit, "lightPixels");
+      if (airRT) save(airRT, "airPixels");
+    }
     eb.geometry.dispose();
     retire(renderer, em);
   }
@@ -753,6 +797,36 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
             old.dispose();
           }
         }
+        cornSets.forEach((mesh,index) => {
+          const g = mesh.geometry as THREE.InstancedBufferGeometry;
+          const inst = g.getAttribute("inst") as THREE.InstancedBufferAttribute;
+          const source = inst.array.slice();
+          const defines = (mesh.material as THREE.ShaderMaterial).defines;
+          const width = Number(defines.SPAN), back = Number(defines.BACK);
+          inst.setUsage(THREE.DynamicDrawUsage);
+          selectRows.push(() => {
+            const end = cam.position.z + lerp(back,width-back,u.uTurn.value);
+            let n = 0;
+            for (let i=0; i<source.length; i+=4) {
+              const x=source[i]!, y=source[i+1]!;
+              const z=y+width*Math.floor((end-y)/width);
+              // Allow for floating point wrap at either end of the span.
+              if (end-z<.001 || z-end+width<.001) continue;
+              if (Math.abs(x)<23 && Math.abs(z-u.uHouse.value+6)<36) continue;
+              const d2=(x-cam.position.x)**2+(z-cam.position.z)**2;
+              if (index===0 ? d2>(NEAR+5.01)**2 : d2<(NEAR-5.01)**2) continue;
+              bounds.center.set(x,1.1,z);
+              if (!farmFrustum.intersectsSphere(bounds)) continue;
+              inst.setXYZW(n++,x,y,source[i+2]!,source[i+3]!);
+            }
+            g.instanceCount=n;
+            if (n) {
+              inst.clearUpdateRanges();
+              inst.addUpdateRange(0,n*4);
+              inst.needsUpdate=true;
+            }
+          });
+        });
       } else {
         field = plants!;
       }
@@ -885,6 +959,13 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         cam.updateMatrixWorld();
         u.uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
         field?.cull(cam, u.uS.value);
+      } else {
+        farmVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+        if (!lastFarmVP.equals(farmVP)) {
+          lastFarmVP.copy(farmVP);
+          farmFrustum.setFromProjectionMatrix(farmVP);
+          for (const select of selectRows) select();
+        }
       }
       dust.visible = u.uWake.value > 0.01;
       washing?.step(dt, (_, out) => out.set(0.9 * Math.sin(t * 1.3) + 0.6 * Math.sin(t * 2.9), 0, 1.1 * Math.sin(t * 1.7 + 1)));
