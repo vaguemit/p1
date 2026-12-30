@@ -58,8 +58,13 @@ export const createIce: ActFactory = (canvas, tier) => {
           for (int i = 0; i < ${steps_}; i++) { h = crust(at); if (h > lift) break; was = lift - h; lift -= 1. / K; at += d; }
           float over = max(h - lift, 0.); at -= d * over / max(over + was, 1e-3); bed = crust(at);
           float towards = crust(at + uSun.xz * .16); bed = mix(1., clamp(1. - (towards - bed) * 1.5, .45, 1.2), close); }
-        vec2 q = at * .9; float h0 = fbm(q), hx = fbm(q + vec2(e, 0.)), hz = fbm(q + vec2(0., e));
-        n = normalize(n + vec3(h0 - hx, 0., h0 - hz) * ${bump.toFixed(1)} * near);
+        float h0 = .5;
+        if (near > 0.) {
+          vec2 q = at * .9;
+          h0 = fbm(q);
+          float hx = fbm(q + vec2(e, 0.)), hz = fbm(q + vec2(0., e));
+          n = normalize(n + vec3(h0 - hx, 0., h0 - hz) * ${bump.toFixed(1)} * near);
+        }
         float snow = smoothstep(.62, .93, n.y + (fbm(vW.xz * .03) - .5) * .45 + (rock - .4) * .3);
         vec3 ice = mix(vec3(.055,.10,.14), vec3(.30,.44,.52), smoothstep(.12, .62, rock + (h0 - .5) * .3 * near)); vec3 alb = mix(ice, vec3(.74,.78,.82), snow);
         // Below the bare patches the cracks lie at four depths and slide past each other as you move.
