@@ -10,6 +10,6 @@ blender/renders/
 blender/*.blend1
 .DS_Store
 
-# supplied 3D files: not ours to publish
+# supplied 3D files: rights not verified. The ones the scenes load were added on purpose with git add -f
 public/models/local/
 __pycache__/
