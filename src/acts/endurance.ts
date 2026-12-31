@@ -151,13 +151,13 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
       centre.value.set(to.x * D, to.y * D, -D).multiplyScalar(MOUTH);
       // It starts close by. Constant ratios of distance read as constant speed.
       if (p < HULL) {
-        // Out from the hub over the docked Ranger's back, the camera lying on its side: the hub at the left edge,
-        // the Ranger reaching across to the mouth. The ship is still, so the sky turns. A tall screen stays
+        // From between two modules of the wheel, the camera lying on its side: one of them roofs the picture, the
+        // hub is at the left edge, and the docked Ranger reaches out from it towards the mouth. The ship is still, so the sky turns. A tall screen stays
         // upright instead and looks down the nose, which leaves the Ranger below the mouth.
         const k = p / HULL, tall = clamp((1.3 - gate.x / gate.y) / .8);
-        eye.set(lerp(lerp(-4, -3.2, k), -6, tall), lerp(lerp(14, 12.8, k), 12, tall), lerp(lerp(-.4, 1.4, k), 9 + k, tall));
-        mark.set(6 * tall, lerp(5, -3.5, tall), lerp(26, 28, tall));
-        up.set(1 - tall, .3 + .7 * tall, 0).normalize();
+        eye.set(lerp(-17, -6, tall), lerp(lerp(18.7, 19.15, k), 12, tall), lerp(lerp(-1.1, -.45, k), 9 + k, tall));
+        mark.set(lerp(-1, 6, tall), lerp(2, -3.5, tall), lerp(34, 28, tall));
+        up.set(1 - tall, lerp(.7, 1, tall), 0).normalize();
         seat.lookAt(eye, mark, up);
         seat.setPosition(eye).invert().decompose(body.position, body.quaternion, body.scale);
         model.rotation.z = 0;
