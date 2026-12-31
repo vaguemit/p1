@@ -47,8 +47,8 @@ export const PHYSICS_CONSTANTS = {
   // Accretion Disk Dynamics
   accretion: {
     diskHeightMultiplier: 0.45, // Set higher to allow user-facing slider full range
-    turbulenceScale: 0.75, // Increased frequency to match larger radius
-    turbulenceDetail: 2.5, // Upped for finer nuances
+    streakLength: 2.2, // Lower draws the gas into longer streams round the disk
+    streakFineness: 9.0, // Higher packs more streams between the inner and outer edge
     timeScale: 0.12, // Slightly slower for better stability
     densityFalloff: 0.25, // Softened falloff to reduce 'vector lines' effect
     description:
