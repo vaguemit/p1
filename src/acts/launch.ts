@@ -147,7 +147,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   lower.material=upper.material=skin(tier.name==="low"?lower.material:coated(lower.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
     float metal=smoothstep(.12,.2,vColor.r)*(1.-smoothstep(.45,.6,vColor.r));
     metalnessFactor=mix(.02,.88,metal); roughnessFactor=mix(.5,.36,metal);
-    float ring=atan(vAt.x,vAt.z), streak=fbm(vec2(ring*17.,vAt.y*.22)), fleck=grime(vAt*1.9,face);
+    float ring=atan(vAt.x,vAt.z), streak=wide(vec2(ring*17.,vAt.y*.22)), fleck=stain(vAt*1.9,face);
     // panel seams, and paint worn back to metal along them
     vec2 seam=abs(fract(vec2(ring*3.8197,vAt.y*.27))-.5); float line=smoothstep(.485,.496,max(seam.x,seam.y))*step(4.7,vAt.y)*step(vAt.y,61.);
     float chip=smoothstep(.60,.72,fleck+line*.16);
@@ -156,7 +156,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     diffuseColor.rgb*=1.-.20*smoothstep(.45,.8,streak);
     // frost over the cold tanks, thinning in patches as it lets go
     float cold=max(smoothstep(5.,7.,vAt.y)*smoothstep(24.6,23.,vAt.y),smoothstep(31.,33.,vAt.y)*smoothstep(44.6,42.,vAt.y));
-    float ice=cold*frost>.001?cold*smoothstep(.0,.16,frost*1.05-(.25+.75*fbm(vec2(ring*5.,vAt.y*.55-time*.004)))):0.;
+    float ice=cold*frost>.001?cold*smoothstep(.0,.16,frost*1.05-(.25+.75*wide(vec2(ring*5.,vAt.y*.55-time*.004)))):0.;
     float grain=ice>0.?vn(vec2(ring*90.,vAt.y*21.)):0.;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.91,.96)*(.80+.14*grain),ice*.8); roughnessFactor=mix(roughnessFactor,.78,ice); metalnessFactor*=1.-ice;
     normal=rough3(normal,ice*(.004*grain+.03*streak));
