@@ -1,0 +1,17 @@
+{
+  "name": "gravitas-wasm",
+  "type": "module",
+  "description": "WebAssembly bridge for the Gravitas GR physics engine. Connects the Rust kernel to browser-based renderers via SharedArrayBuffer.",
+  "version": "0.1.0",
+  "license": "MIT OR Apache-2.0",
+  "files": [
+    "blackhole_physics_bg.wasm",
+    "blackhole_physics.js",
+    "blackhole_physics.d.ts"
+  ],
+  "main": "blackhole_physics.js",
+  "types": "blackhole_physics.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
