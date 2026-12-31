@@ -161,27 +161,28 @@ const OLD_PAINT = /* glsl */ `
   vec3 k = abs(face); vec2 lay = k.x > max(k.y, k.z) ? vAt.zy : k.y > k.z ? vAt.xz : vAt.xy; // laid out along the panel
   float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
   float broad = stain(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = wide(vec2(lay.x * 3.4 + .5 * broad, lay.y * .7 + 4.)); // rain stains a hand wide, not brushed lines
-  // chalked white under years of slate-green dirt. Rain has pulled it into streaks, and white shows only where it washed or flaked
-  vec3 paint = mix(vec3(.46,.50,.45), vec3(.62,.65,.57), smoothstep(.36, .62, broad));
-  float film = clamp(.92 + 1.5 * (.47 - broad) + side * .85 * (run - .46) + .5 * (fine - .5), .40, 1.);
-  paint = mix(paint, mix(vec3(.044,.070,.064), vec3(.076,.088,.066), smoothstep(.42, .66, flake)), film * .82) * (.86 + .3 * fine);
+  // chalked white under years of brown field dirt. Rain has pulled it into streaks, and the white still reads through it everywhere
+  vec3 paint = mix(vec3(.50,.475,.415), vec3(.66,.635,.565), smoothstep(.36, .62, broad));
+  float film = clamp(.70 + 2.1 * (.47 - broad) + side * 1.5 * (run - .46) + .5 * (fine - .5), .16, 1.);
+  paint = mix(paint, mix(vec3(.120,.098,.070), vec3(.185,.150,.105), smoothstep(.42, .66, flake)), film * .66) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
   float peel = smoothstep(.62, .69, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
   float below = side * smoothstep(.40, .62, run); if (below > .004) below *= smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low);
   vec3 steel = mix(vec3(.175,.128,.100), vec3(.105,.082,.070), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
-  paint = mix(paint, vec3(.44,.45,.43), lip * .34); // the lifted rim still shows clean white
+  paint = mix(paint, vec3(.66,.64,.58), lip * .45); // the lifted rim still shows clean white
   // long scrapes along the doors
   float scrape = side * smoothstep(.75, 1., vAt.y); if (scrape > 0.) scrape *= .6 * smoothstep(.72, .80, vn(vec2(lay.x * 3., lay.y * 90.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.));
-  paint = mix(paint, vec3(.50,.51,.49), scrape * .32);
+  paint = mix(paint, vec3(.62,.60,.55), scrape * .32);
   paint = mix(paint, oxide * 1.1, below * .8);
-  // It left the factory white. Years of soil have turned most of it slate, unevenly: the old white
-  // still shows where hands, rain and corn have rubbed the film thin, yellowed and never clean.
+  // It left the factory white. Soot and soil have greyed it unevenly, and where hands, rain and corn
+  // have rubbed the film thin the old white shows, yellowed and never clean.
   float rubbed = smoothstep(.42, .60, broad * .50 + flake * .34 + fine * .16);
-  paint = mix(paint, vec3(.085,.096,.100), mix(.52, .12, rubbed));
-  paint = mix(paint, vec3(.47,.455,.395) * (.80 + .28 * fine), rubbed * .78);
+  paint = mix(paint, vec3(.165,.150,.128), mix(.34, .04, rubbed));
+  paint = mix(paint, vec3(.60,.570,.490) * (.80 + .28 * fine), rubbed * .62);
+  paint *= vec3(1.09, .945, .80); // the open sky fills every shaded side with blue; aged paint is yellower than that
   paint = mix(paint, mix(steel, oxide, rust), peel);
-  float dust = clamp(.10 + low * (.62 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
+  float dust = clamp(.16 + low * (.70 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
   diffuseColor.rgb = mix(paint, vec3(.330,.245,.155), dust * .9);
   roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = 0.; // bare spots are primer and rust, never mirrors
   normal = rough3(normal, .0011 * lip - .0014 * peel + .0009 * rust * fine);`;
