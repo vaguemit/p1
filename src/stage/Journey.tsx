@@ -47,7 +47,7 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
  * Where two shots are framed alike the air stays thin, so one picture dissolves straight into the other.
  */
 const PASSAGE: Partial<Record<string, readonly [air: string, melt: number, zoom: number, drift: number, at: string]>> = {
-  "home earth": ["#a89a86", .10, 1.0, 0, "36% 60%"], // the same tailgate, the same lane, a later hour
+  "home earth": ["#8d8fa6", .06, 1.04, 0, "50% 50%"], // one sky: the camera has tipped up out of the lane, and the chase opens looking at the same clouds
   "earth launch": ["#9caeb4", .14, 1.0, 0, "57% 47%"], // the drone in an open sky, then the nose of a ship in the same place
   "launch orbit": ["#070b14", .22, 1.12, -4, "50% 30%"], // over the edge of the Earth
   "orbit saturn": ["#010204", .12, 1.05, 0, "50% 50%"], // the lone ship gives way to Saturn, by itself
@@ -115,7 +115,8 @@ export function Journey() {
   const goTo = useCallback((id: ActId, at = 0.002, smooth = false) => {
     const s = span(ACTS.findIndex((a) => a.id === id));
     reins.current?.free();
-    scrollTo({ top: s.from + s.len * at, behavior: (smooth ? "smooth" : "instant") as ScrollBehavior });
+    // the browser drops part pixels, which would stop just short of a chapter that begins at `at`
+    scrollTo({ top: Math.ceil(s.from + s.len * at), behavior: (smooth ? "smooth" : "instant") as ScrollBehavior });
   }, [span]);
 
   // The 3D will not run: reload the page at the same place. If that keeps failing, wait on the opening picture and go on trying.
@@ -189,6 +190,8 @@ export function Journey() {
     if (mode !== "live") return;
     const rein = reins.current = new Reins();
     let raf = 0, last = performance.now(), cover = 1, swapping = false, t = 0;
+    // Scrolled into, a chapter opens on its first picture, however far the page ran on while it loaded.
+    let waiting = false;
     // Measure successive windows so late, expensive shots can also adapt.
     let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
     // The last picture of the scene we leave stays up, drifting into the next one's air, until that one is ready.
@@ -319,7 +322,10 @@ export function Journey() {
           prepared = undefined;
           swapping = true;
           ready.current = false;
-          progress.current = raw;
+          const before = ACTS.findIndex((a) => a.id === actRef.current);
+          waiting = rein.pushed && Math.abs(before - i) === 1;
+          progress.current = waiting ? (before < i ? 0 : 1) : raw;
+          rein.enter();
           actRef.current = want;
           setAct(want);
           durations.length = 0;
@@ -334,7 +340,8 @@ export function Journey() {
       } else if (want === actRef.current) {
         const d = raw - progress.current;
         if (Math.abs(d) > .002) heading = d;
-        progress.current = freeze ? raw : rein.follow(progress.current, raw, len, tall, dt, paceAt(want, progress.current));
+        if (waiting && (!rein.pushed || (ready.current && cover < .5))) waiting = false;
+        progress.current = freeze ? raw : waiting ? progress.current : rein.follow(progress.current, raw, len, tall, dt, paceAt(want, progress.current));
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
