@@ -20,14 +20,20 @@ export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 // cloud, and 230 from the cloud to standing in the water.
 export const DESCENT = 400 / (860 + 400), ENTRY = 170 / 400;
 export const surfaceTime = (x: number) => Math.max(0,(x-DESCENT)/(1-DESCENT));
-/** The launch: 110 vh to come down out of the sky, past the opening doors and into the bunker, 270 for the countdown and the climb, 236 on the hull. */
-export const REVEAL = 110 / 616, LIFT = (110 + 270) / 616;
+/** The launch: 110 vh to come down out of the sky, past the opening doors and into the bunker, 270 for the countdown and the climb, 236 on the hull,
+ *  and 170 beside the ship while the second stage is let go. */
+export const REVEAL = 110 / 786, LIFT = (110 + 270) / 786, COAST = 170 / 236;
 export const liftTime = (x: number) => Math.min(1, Math.max(0, x - REVEAL) / (LIFT - REVEAL));
-export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT));
+/** 0 to 1 on the hull, and on to 1 + COAST beside the ship. */
+export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT)) * (1 + COAST);
+export const coastTime = (hull: number) => Math.max(0, (hull - 1) / COAST);
 /** On the hull: the engines stop, the empty stage is let go, the second engine lights, and the last shot begins. */
 export const STAGING = { cutoff: .24, part: .30, relight: .47, away: .62 };
-/** The flight, the docking and home take 860 vh. For 125 more the ship flies on and the Earth shrinks behind it. */
-export const HOMEWARD = 860 / (860 + 125);
+/** Beside the ship: the second engine stops, its stage is let go, and the third engine lights. */
+export const SECOND = { cutoff: .17, part: .27, relight: .54 };
+/** The flight, the docking and home take 860 vh. For 125 more the ship flies on and the Earth shrinks behind it.
+ *  For the last 150 its engines are cold and it drifts away from us into the dark. */
+export const HOMEWARD = 860 / (860 + 125 + 150), ADRIFT = (860 + 125) / (860 + 125 + 150);
 export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
 /** Saturn alone, then the crossing under the rings, take 260 vh. The night side follows. */
 export const SATURN_LEG = 260 / (260 + 100);
@@ -47,8 +53,8 @@ export const paceAt = (id: ActId, p: number) => id === "home" ? (homeTime(p) > .
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 500 },
   { id: "earth", label: "The Pursuit", vh: 640 },
-  { id: "launch", label: "Liftoff", vh: 616 },
-  { id: "orbit", label: "Endurance", vh: 985 },
+  { id: "launch", label: "Liftoff", vh: 786 },
+  { id: "orbit", label: "Endurance", vh: 1135 },
   { id: "saturn", label: "Saturn", vh: 360 },
   { id: "wormhole", label: "The Crossing", vh: 485 },
   { id: "water", label: "Miller’s Planet", vh: 1260 },
