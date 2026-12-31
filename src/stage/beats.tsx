@@ -37,7 +37,7 @@ export const BEATS: Beat[] = [
     body: (<><h1>{person.name}</h1><p className="lead">{person.title}</p></>),
   },
   {
-    act: "earth", t: [0.225, 0.255, 0.335, 0.365], side: "left",
+    act: "earth", t: [0.262, 0.285, 0.345, 0.37], side: "left",
     body: (<><p className="lead">{person.summary}</p></>),
   },
   {
