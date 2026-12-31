@@ -16,8 +16,9 @@ export interface Act {
 
 export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 
-// Reserve an arrival before the original 860 vh surface story and its copy.
-export const DESCENT = 160 / (860 + 160);
+// Before the 860 vh surface story and its copy, the way down takes 400: 170 from the edge of space into the
+// cloud, and 230 from the cloud to standing in the water.
+export const DESCENT = 400 / (860 + 400), ENTRY = 170 / 400;
 export const surfaceTime = (x: number) => Math.max(0,(x-DESCENT)/(1-DESCENT));
 /** The launch: 44 vh to come down out of the sky onto the pad, 270 for the countdown and the climb, 236 on the hull. */
 export const REVEAL = 44 / 550, LIFT = (44 + 270) / 550;
@@ -45,7 +46,7 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "orbit", label: "Endurance", vh: 985 },
   { id: "saturn", label: "Saturn", vh: 360 },
   { id: "wormhole", label: "The Crossing", vh: 485 },
-  { id: "water", label: "Miller’s Planet", vh: 1020 },
+  { id: "water", label: "Miller’s Planet", vh: 1260 },
   { id: "ice", label: "Mann’s Planet", vh: 440 },
   { id: "blackhole", label: "Gargantua", vh: 340 },
   { id: "tesseract", label: "The Tesseract", vh: 700 },
