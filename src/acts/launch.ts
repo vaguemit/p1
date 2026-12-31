@@ -156,8 +156,8 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     diffuseColor.rgb*=1.-.20*smoothstep(.45,.8,streak);
     // frost over the cold tanks, thinning in patches as it lets go
     float cold=max(smoothstep(5.,7.,vAt.y)*smoothstep(24.6,23.,vAt.y),smoothstep(31.,33.,vAt.y)*smoothstep(44.6,42.,vAt.y));
-    float ice=cold*smoothstep(.0,.16,frost*1.05-(.25+.75*fbm(vec2(ring*5.,vAt.y*.55-time*.004))));
-    float grain=vn(vec2(ring*90.,vAt.y*21.));
+    float ice=cold*frost>.001?cold*smoothstep(.0,.16,frost*1.05-(.25+.75*fbm(vec2(ring*5.,vAt.y*.55-time*.004)))):0.;
+    float grain=ice>0.?vn(vec2(ring*90.,vAt.y*21.)):0.;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.86,.91,.96)*(.80+.14*grain),ice*.8); roughnessFactor=mix(roughnessFactor,.78,ice); metalnessFactor*=1.-ice;
     normal=rough3(normal,ice*(.004*grain+.03*streak));
     // soot licking up from the engines, and bells glowing at the temperature of the metal
@@ -171,7 +171,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       vec2 q=vWorld.xz, joint=abs(fract(q/7.5)-.5); float gap=smoothstep(.488,.497,max(joint.x,joint.y)), wide=fbm(q*.055), fine=fbm(q*1.7), r=length(q*vec2(.8,1.));
       float pool=smoothstep(.50,.62,wide+.12*fine)*smoothstep(150.,50.,r)*(1.-heat*smoothstep(60.,18.,r));
       diffuseColor.rgb=vec3(.27,.262,.25)*(.62+.6*fine)*(1.-.5*gap); metalnessFactor=0.; roughnessFactor=mix(.88,.07,pool); diffuseColor.rgb*=1.-.55*pool;
-      float ripple=vn(q*3.1+time*1.7)+vn(q*5.3-time*2.3); normal=rough3(normal,mix(fine*.05-gap*.04,ripple*.004*(1.+5.*heat),pool));
+      float ripple=pool>0.?vn(q*3.1+time*1.7)+vn(q*5.3-time*2.3):0.; normal=rough3(normal,mix(fine*.05-gap*.04,ripple*.004*(1.+5.*heat),pool));
       float burn=smoothstep(46.,6.,r+22.*wide)*(.35+.65*heat); diffuseColor.rgb*=1.-.8*burn;
     }`);
   skin(arms.material,"arms",steelwork);
