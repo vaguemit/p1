@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { person, projects, skills } from "@/content/resume";
 import { prepareFiles } from "@/acts/files";
 import { BEATS, Contact } from "./beats";
-import { ACTS, ROOM_POINTS, type Act, type ActFactory, type ActId } from "./types";
+import { ACTS, ROOM_POINTS, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
 import { forgetAttempts, lastAttempt, saveAttempt } from "./attempt";
@@ -39,10 +39,21 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
 };
-/** What the air turns to between two neighbouring scenes while the held picture melts away. */
-const AIR: Partial<Record<string, string>> = {
-  "home earth": "#c9a877", "earth launch": "#c4cbcf", "launch orbit": "#070b14", "orbit saturn": "#010204", "saturn wormhole": "#02050c",
-  "wormhole water": "#a3aeb4", "water ice": "#d5dee3", "ice blackhole": "#000", "blackhole tesseract": "#140a03",
+/**
+ * How each scene hands over to the next: the air between them, how far the held picture sinks into that air,
+ * and the way the picture keeps moving (zoom, drift down in % of the height, and the point it moves towards).
+ * Where two shots are framed alike the air stays thin, so one picture dissolves straight into the other.
+ */
+const PASSAGE: Partial<Record<string, readonly [air: string, melt: number, zoom: number, drift: number, at: string]>> = {
+  "home earth": ["#c9a877", .82, 1.24, 0, "50% 44%"], // out through the window into the dust
+  "earth launch": ["#b9b2a4", .72, 1.12, 4, "50% 50%"], // up off the water
+  "launch orbit": ["#070b14", .22, 1.12, -4, "50% 30%"], // over the edge of the Earth
+  "orbit saturn": ["#010204", .12, 1.05, 0, "50% 50%"], // the lone ship gives way to Saturn, by itself
+  "saturn wormhole": ["#010204", .12, 1.05, 0, "78% 56%"],
+  "wormhole water": ["#a3aba9", .96, 1.55, 0, "44% 96%"], // down into the cloud
+  "water ice": ["#d3dadd", .95, 1.10, 4, "50% 60%"], // cloud to cloud
+  "ice blackhole": ["#000", .55, 1.10, 4, "50% 40%"], // the sky goes out
+  "blackhole tesseract": ["#140a03", .94, 1.14, 0, "50% 50%"],
 };
 // The corridor and bedroom share geometry and one continuous camera path.
 const chapters = ACTS.flatMap<{ id: ActId; label: string; start: number; end: number }>(({ id, label }) => id === "tesseract"
@@ -176,7 +187,7 @@ export function Journey() {
     // Measure successive windows so late, expensive shots can also adapt.
     let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
     // The last picture of the scene we leave stays up, drifting into the next one's air, until that one is ready.
-    let held = false, shoot = false;
+    let held = false, shoot = false, way = 1, push: [zoom: number, drift: number, at: string] = [1, 0, "50% 50%"];
     const hold = (from: ActId, to: ActId) => {
       const sheet = bridge.current, picture = host.current?.querySelector("canvas");
       shoot = false;
@@ -185,7 +196,15 @@ export function Journey() {
       sheet.width = Math.round(picture.width * k);
       sheet.height = Math.round(picture.height * k);
       sheet.getContext("2d")?.drawImage(picture, 0, 0, sheet.width, sheet.height);
-      curtain.current!.style.setProperty("--air", AIR[from + " " + to] ?? AIR[to + " " + from] ?? "#000");
+      const ahead = PASSAGE[from + " " + to], [air, melt, zoom, drift, at] = ahead ?? PASSAGE[to + " " + from] ?? ["#000", .94, 1.14, 0, "50% 50%"] as const;
+      // Going back up the page the same move runs the other way.
+      way = ahead ? 1 : -1;
+      push = [zoom, drift, at];
+      const style = curtain.current!.style;
+      style.setProperty("--air", air);
+      style.setProperty("--melt", String(melt));
+      style.setProperty("--at", at);
+      style.setProperty("--push", `scale(${zoom}) translateY(${(drift * way) / zoom}%)`);
       held = true;
     };
     // A new scene draws unseen until its pace is even, so nothing stutters as the curtain lifts.
@@ -308,7 +327,7 @@ export function Journey() {
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
-          if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / (held ? .6 : .24));
+          if (cover < 1 || even >= 1 || unseen > 65) cover = Math.max(0, cover - dt / (held ? .85 : .24));
           if (cover === 0) held = false;
         } else cover = Math.min(1, cover + dt / .12); // being rebuilt: no broken canvas in view
       }
@@ -323,17 +342,23 @@ export function Journey() {
         put(curtain.current, "opacity", String(cover * cover * (3 - 2 * cover)));
         curtain.current.classList.toggle("held", held);
       }
+      if (host.current) {
+        // The new scene arrives still carrying the last of the old one's movement, and settles.
+        const on = held && cover > 0 && ready.current, e = cover * cover, over = Math.min(.05, (push[0] - 1) * .4);
+        put(host.current, "transform", on ? `scale(${(1 + over * e).toFixed(4)}) translateY(${(-Math.sign(push[1]) * way * over * 45 * e).toFixed(3)}%)` : "none");
+      }
       if (ready.current && live.current) {
         t += dt;
         live.current.setProgress(p);
         live.current.frame(freeze ? 0 : dt, freeze ? p * 12 : t);
         if (shoot) hold(actRef.current!, want);
       }
+      const story = actRef.current === "water" ? surfaceTime(p) : p;
       BEATS.forEach((b, n) => {
         const el = beatEls.current[n];
         if (!el) return;
         const on = b.act === actRef.current && ready.current;
-        const a = on ? sm(p, b.t[0], b.t[1]) : 0, z = on ? sm(p, b.t[2], b.t[3]) : 1;
+        const a = on ? sm(story, b.t[0], b.t[1]) : 0, z = on ? sm(story, b.t[2], b.t[3]) : 1;
         const o = preview && n === 0 ? 1 : a * (1 - z) * (1 - cover);
         // Rasterize the large rating and its gradient while the field loads.
         // Keep the layer available for reverse scrubbing, with no hidden tab stops.
@@ -378,7 +403,7 @@ export function Journey() {
         for (const url of paths) if (small || url.endsWith(".bin"))
           fetch(url, { priority: "low" }).catch(() => {});
       }
-      score.current?.update(want, p, dt);
+      score.current?.update(want, want === "water" ? surfaceTime(p) : p, dt);
     };
     raf = requestAnimationFrame(loop);
     return () => {
@@ -569,7 +594,7 @@ export function Journey() {
       </div>
       <nav className="rail" aria-label="Acts">
         {chapters.map((a, n) => (
-          <button key={a.label} type="button" ref={(e) => { railEls.current[n] = e; }} onClick={() => goTo(a.id, a.start || (["water", "ice", "tesseract"].includes(a.id) ? 0.067 : 0.002))}>{a.label}</button>
+          <button key={a.label} type="button" ref={(e) => { railEls.current[n] = e; }} onClick={() => goTo(a.id, a.start || (["ice", "tesseract"].includes(a.id) ? 0.067 : 0.002))}>{a.label}</button>
         ))}
       </nav>
       <div style={{ height: `${ACTS.reduce((s, a) => s + a.vh, 0)}vh` }} aria-hidden="true" />
