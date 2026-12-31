@@ -6,7 +6,7 @@
  *   node blender/prepare-truck.cjs "<folder with the supplied models>"
  */
 const { NodeIO, Document } = require("@gltf-transform/core");
-const { ALL_EXTENSIONS, EXTMeshoptCompression } = require("@gltf-transform/extensions");
+const { ALL_EXTENSIONS, EXTMeshoptCompression, KHRMeshQuantization } = require("@gltf-transform/extensions");
 const { quantize, reorder, unpartition, weld } = require("@gltf-transform/functions");
 const { MeshoptEncoder, MeshoptSimplifier } = require("meshoptimizer");
 const fs = require("node:fs"), path = require("node:path");
@@ -230,6 +230,7 @@ async function cook() {
     console.log(where, Object.entries(groups).map(([k, g]) => `${k} ${g.i.length / 3}`).join(", "), "at", pivot.map((v) => v.toFixed(3)).join(" "));
   }
   // Positions stay in metres: the paint is laid out by them, and the wheels turn about their own middles.
+  doc.createExtension(KHRMeshQuantization).setRequired(true); // the normals are stored as short integers
   await doc.transform(weld(), reorder({ encoder: MeshoptEncoder, target: "size" }), quantize({ pattern: /^(NORMAL|COLOR)/, quantizeNormal: 10, quantizeColor: 8 }), unpartition());
   doc.createExtension(EXTMeshoptCompression).setRequired(true).setEncoderOptions({ method: EXTMeshoptCompression.EncoderMethod.QUANTIZE });
   await io.write(out, doc);
