@@ -15,6 +15,8 @@ import type { Tier } from "./tier";
 import { keepCanvas, takeCanvas, unseen } from "./surface";
 
 const noop = () => {};
+/** How far the disc leans, in radians: as the chapter opens, and once we are close. */
+const LEAN = [-.23, -.36] as const;
 
 /** Resolves once frames come evenly, or soon after if they never do. */
 const settled = () => new Promise<void>((done) => {
@@ -65,7 +67,7 @@ export function BlackHoleAct({ on, progress, tier, onReady, onVoid, onLost }: {
     return {
       ...DEFAULT_PARAMS,
       // a thin disc, little more than four times as wide as the shadow, seen from nearer than the engine's own default
-      ...(!own && { zoom: 29, diskSize: 25, diskScaleHeight: 0.085, diskDensity: 9, least: tier.phone ? 0.6 : 0 }),
+      ...(!own && { roll: LEAN[0], haze: 0, zoom: 29, diskSize: 25, diskScaleHeight: 0.085, diskDensity: 9, least: tier.phone ? 0.6 : 0 }),
       features: light ? { ...f, rayTracingQuality: "medium" } : f,
       quality: light ? "medium" : f.rayTracingQuality,
       performancePreset: light ? "balanced" : "ultra-quality",
@@ -147,9 +149,9 @@ export function BlackHoleAct({ on, progress, tier, onReady, onVoid, onLost }: {
       const near = ramp(p, 0, 0.55), fall = Math.pow(clamp((p - 0.55) / 0.4), 3);
       const wide = own ? 1 : Math.max(1, 1.12 * Math.min(1, innerHeight / innerWidth)); // an upright screen needs more room at the sides
       const zoom = lerp(lerp(base.zoom * wide, base.zoom * (own ? 0.62 : 0.6), near), 1.5, fall);
-      const roll = -lerp(0.23, 0.36, near), haze = near * (1 - .55 * fall);
+      const roll = lerp(LEAN[0], LEAN[1], near), haze = near * (1 - .55 * fall);
       const mass = lerp(base.mass, 10, fall);
-      setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 ? q : { ...q, zoom, mass, roll, haze }));
+      setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 && Math.abs((q.roll ?? roll) - roll) < 1e-4 ? q : { ...q, zoom, mass, roll, haze }));
       setMouse({ x: 0.5 + t * 0.0022 + px * 0.035, y: (own ? 0.545 : 0.562) - near * 0.022 + py * 0.02 });
       if (shade.current) shade.current.style.opacity = String(ramp(p, 0.76, 0.88));
       // A click can trigger free fall without any further scroll input.
