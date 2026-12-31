@@ -44,8 +44,12 @@ export const FIELD_LIGHT = /* glsl */ `
   // The master and the reverse angle use different local axes. Measure in soil space.
   float crossing(vec2 q){
     // One machine opens the field along the lane, from the far headland towards the truck. What it has cut is
-    // one straight strip behind it, exactly as wide as its head. Looking back at the truck, it is behind us.
-    return uDir > 0. ? max(abs(q.x + ${-REAPER.x}) - ${(REAPER.half - 1.7).toFixed(2)}, q.y - uCross - 3.2) : 99.;
+    // one straight strip behind it, exactly as wide as its head.
+    if (uDir > 0.) return max(abs(q.x + ${-REAPER.x}) - ${(REAPER.half - 1.7).toFixed(2)}, q.y - uCross - 3.2);
+    // Looking back at the truck, the machine is behind us. What we see is an older pass of it, across the lane,
+    // which wanders off through the crop on the left and curls away out there.
+    float out_ = -q.x;
+    return abs(q.y - uCross + (out_ < 0. ? 7. : 5. * smoothstep(0., 46., out_) - 26. * smoothstep(50., 84., out_))) - ${(REAPER.half - 1.7).toFixed(2)} + 99. * step(92., out_);
   }
   float headland(vec2 soil){ return -soil.y-138.+.055*soil.x; }
   // how deep a point stands in the crop, measured from the nearest open ground
@@ -291,6 +295,8 @@ const PLANT_FRAG = /* glsl */ `#define OCT 3
     float F = .036 + .964 * pow(1. - max(dot(H, -V), 0.), 5.), k = rough * rough * .5;
     c += S * sun * nl * a2 / (3.14159 * q * q) * F * .25 / ((nl * (1. - k) + k) * (nv * (1. - k) + k));
     c += A * sky * (.03 + .5 * pow(1. - nv, 5.)) * (.5 + .5 * n.y) * (1. - .6 * dry);
+    // the side of the old pass that faces us stands in its own shade, the sun being behind it
+    if (uDir < 0.) c *= mix(mix(.10, .62, smoothstep(1.0, 2.1, vP.y)), 1., smoothstep(2.0, 4.4, crossing(vW.xz)));
     c = fogged(c, V, dist);
     gl_FragColor = vec4(c, whole);
     #include <tonemapping_fragment>
