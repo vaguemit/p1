@@ -17,6 +17,7 @@ const from = find(process.argv[2] || "../3D Models"), out = "public/models/local
 // what each part of the supplied file is: [material, millimetres it may move, base colour]
 const PAINT = [.23, .022, .018], BLACK = [.018, .018, .019], CABIN = [.075, .066, .055], WHITE = [1, 1, 1];
 const PARTS = {
+  patches: ["chrome", 0, WHITE], housing: ["black", 0, BLACK], lens: ["tail", 0, WHITE], marker: ["amber", 0, WHITE], flap: ["paint", 0, PAINT],
   "Material2.007": ["paint", 0, PAINT], "Material3.019": ["paint", 0, PAINT],
   "Material2.001": ["chrome", 0, WHITE], "Material2": ["chrome", 2.2, WHITE], "Material2.002": ["chrome", 1, WHITE], "Material2.005": ["black", 1, BLACK],
   "Material2.008": ["glass", 0, WHITE], "Material3.003": ["head", 0, WHITE], "Material3.005": ["head", 0, WHITE], "Material3.021": ["head", 0, WHITE],
@@ -83,10 +84,76 @@ async function cook() {
     const keep = [];
     for (let i = 0; i < part.T.length; i += 3) {
       const t = part.T.slice(i, i + 3), [a, b, c] = t.map((k) => at(part.P, k)), mid = [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3);
+      const bumper = mid[1] < 1.0 && mid[2] > 2.1 || mid[1] < .86 && mid[2] < -2.2;
+      if (bumper) { keep.push(...t); continue; }
       const covers = mid[1] > 1.70 && Math.abs(mid[0]) < .86 || mid[2] < -2.2 && mid[1] > .78;
       if (!covers && !onPaint(mid, unit(cross(sub(b, a), sub(c, a))))) keep.push(...t);
     }
     console.log("second skin taken off the paint:", (part.T.length - keep.length) / 3, "triangles");
+    part.T = keep;
+  }
+
+  // The drawing program cut single surfaces into patches and filed some of them with the black trim: squares on the
+  // bumpers, the lamps, the mirrors and the tailgate. Each patch goes back to the surface it is a piece of.
+  {
+    const near = new Map(), B = .1, all = [];
+    for (const p of parts) for (let i = 0; i < p.T.length; i += 3) {
+      const t = [0, 1, 2].map((k) => at(p.P, p.T[i + k]));
+      if (t[0][2] < 2.2 || t[0][1] > 1.02) continue;
+      const id = all.push(t) - 1, lo = [0, 1, 2].map((k) => Math.floor(Math.min(...t.map((v) => v[k])) / B)), hi = [0, 1, 2].map((k) => Math.floor(Math.max(...t.map((v) => v[k])) / B));
+      for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const key = [x, y, z].join(); (near.get(key) ?? near.set(key, []).get(key)).push(id); }
+    }
+    const hits = (o, d, t) => { // is anything between 6 mm and 30 cm in front of it?
+      const e1 = sub(t[1], t[0]), e2 = sub(t[2], t[0]), h = cross(d, e2), det = dot(e1, h);
+      if (Math.abs(det) < 1e-9) return false;
+      const s = sub(o, t[0]), u = dot(s, h) / det, q = cross(s, e1), v = dot(d, q) / det, far = dot(e2, q) / det;
+      return u >= 0 && v >= 0 && u + v <= 1 && far > .006 && far < .3;
+    };
+    const outside = (m, n) => {
+      const d = dot(n, sub(m, [m[0] * .7, .68, 2.0])) < 0 ? n.map((x) => -x) : n, tried = new Set();
+      for (let r = 0; r < .32; r += .04) for (const id of near.get(m.map((x, k) => Math.floor((x + d[k] * r) / B)).join()) ?? []) if (!tried.has(id)) { tried.add(id); if (hits(m, d, all[id])) return false; }
+      return true;
+    };
+    const made = { patches: [], housing: [], lens: [], marker: [], flap: [] };
+    for (const p of [...parts]) {
+      const finish = PARTS[p.name][0], keep = [], got = { patches: [], housing: [], lens: [], marker: [], flap: [] };
+      if (finish !== "black" && finish !== "chrome") continue;
+      for (let i = 0; i < p.T.length; i += 3) {
+        const t = p.T.slice(i, i + 3), [a, b, c] = t.map((k) => at(p.P, k)), g = cross(sub(b, a), sub(c, a)), n = unit(g), area = Math.hypot(...g) / 2, m = [0, 1, 2].map((k) => (a[k] + b[k] + c[k]) / 3);
+        const x = Math.abs(m[0]), skin = p.name === "Material3.001" || p.name === "Material2.004", mirror = x > 1.03 && m[1] > 1.36 && m[2] > .85;
+        if (mirror) got[Math.abs(n[2]) > .9 && m[2] < 1.0 ? "patches" : "housing"].push(...t);
+        else if (finish === "black" && m[1] > 1.945 && m[2] > .5) got.marker.push(...t);
+        else if (skin && m[2] > 2.28 && m[1] < (x < .72 ? .825 : .935) && area > 6e-5 && outside(m, n)) got.patches.push(...t);
+        else if (p.name === "Material3.001" && x > .80 && m[2] < -2.5 && m[1] > .94 && m[1] < 1.36 && area > 4e-5) got.lens.push(...t);
+        else if (finish === "black" && x > .93 && m[2] < -.2 && m[2] > -1.5 && m[1] > .98 && m[1] < 1.5 && Math.abs(n[0]) > .85) got.flap.push(...t);
+        else if (p.name === "Material3.001" && area > 2e-4 && (m[1] > 1.70 || m[2] < -2.2 && m[1] > .86) && onPaint(m, n)) continue;
+        else keep.push(...t);
+      }
+      p.T = keep;
+      for (const [k, T] of Object.entries(got)) if (T.length) { made[k].push(T.length / 3); parts.push({ name: k, P: p.P, N: p.N, T }); }
+    }
+    console.log("patches put back:", JSON.stringify(made));
+  }
+
+  // and the paint that lies under the bumpers goes, or the two would shine through each other
+  const skin = parts.find((p) => p.name === "Material2.001"), under = new Map();
+  for (let i = 0; i < skin.T.length; i += 3) {
+    const t = [0, 1, 2].map((k) => at(skin.P, skin.T[i + k])), n = unit(cross(sub(t[1], t[0]), sub(t[2], t[0])));
+    if (t[0][1] > 1.02 || Math.abs(t[0][2]) < 2.1) continue;
+    const lo = [0, 1, 2].map((k) => Math.floor((Math.min(...t.map((v) => v[k])) - .03) / CELL)), hi = [0, 1, 2].map((k) => Math.floor((Math.max(...t.map((v) => v[k])) + .03) / CELL));
+    for (let x = lo[0]; x <= hi[0]; x++) for (let y = lo[1]; y <= hi[1]; y++) for (let z = lo[2]; z <= hi[2]; z++) { const key = [x, y, z].join(); (under.get(key) ?? under.set(key, []).get(key)).push({ t, n }); }
+  }
+  const underSkin = (c, n) => (under.get(c.map((x) => Math.floor(x / CELL)).join()) ?? []).some(({ t, n: m }) => {
+    const d = dot(sub(c, t[0]), m), q = sub(c, m.map((x) => x * d));
+    return Math.abs(d) < .025 && Math.abs(dot(n, m)) > .8 && [0, 1, 2].every((k) => dot(cross(sub(t[(k + 1) % 3], t[k]), sub(q, t[k])), m) > -2e-4);
+  });
+  for (const part of parts) if (PARTS[part.name][0] === "paint" || PARTS[part.name][0] === "black") {
+    const keep = [];
+    for (let i = 0; i < part.T.length; i += 3) {
+      const t = part.T.slice(i, i + 3), [a, b, c] = t.map((k) => at(part.P, k)), n = unit(cross(sub(b, a), sub(c, a)));
+      if (!(a[1] < 1.02 && Math.abs(a[2]) > 2.1 && [[1 / 3, 1 / 3], [.6, .2], [.2, .6], [.2, .2]].every(([u, v]) => underSkin(a.map((x, k) => x * (1 - u - v) + b[k] * u + c[k] * v), n)))) keep.push(...t);
+    }
+    if (keep.length < part.T.length) console.log("under the bumpers:", part.name, (part.T.length - keep.length) / 3, "triangles");
     part.T = keep;
   }
 
@@ -99,6 +166,7 @@ async function cook() {
   console.log("tyre radius", rTyre.toFixed(3), "axles", axle);
   const bins = {};
   for (const { name, P, N, T } of parts) {
+    if (!T.length) continue;
     const [material, slack, colour] = PARTS[name];
     const ids = new Map(), root = [], find_ = (a) => { while (root[a] !== a) a = root[a] = root[root[a]]; return a; };
     const id = new Int32Array(P.length / 3).fill(-1), box = [];
@@ -111,7 +179,7 @@ async function cook() {
     }
     for (let i = 0; i < T.length; i += 3) {
       const b = box[find_(id[T[i]])], k = b.F ? "F" : b.R ? "R" : null, where = k && Math.abs(b.x / b.n) > .5 ? `wheel_${k}${b.x > 0 ? "L" : "R"}` : "truck_body";
-      const bin = (bins[where] ??= {})[name] ??= { material, slack, colour, P, N, T: [] };
+      const bin = (bins[where] ??= {})[`${name}#${parts.findIndex((p) => p.T === T)}`] ??= { material, slack, colour, P, N, T: [] };
       bin.T.push(T[i], T[i + 1], T[i + 2]);
     }
   }
