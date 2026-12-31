@@ -49,7 +49,7 @@ const COLD: Nozzles = { at: [[0, 0, 0]], half: [.07, .07], long: 2.6, wide: 5, d
 
 export const createStation: ActFactory = (canvas, tier) => {
   const renderer = makeRenderer(canvas, tier, { alpha: true, antialias: true });
-  renderer.setPixelRatio(tier.name === "low" ? 0.68 : tier.dpr);
+  renderer.setPixelRatio(tier.name === "low" ? (tier.phone ? 1 : 0.68) : Math.min(tier.dpr, 1.5));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.setClearColor(0, 0);
   const scene = new THREE.Scene();

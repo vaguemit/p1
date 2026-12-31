@@ -9,6 +9,7 @@ import { prepareFiles } from "@/acts/files";
 import { BEATS, Contact } from "./beats";
 import { Reins } from "./reins";
 import { ACTS, ROOM_POINTS, paceAt, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
+import { Pace } from "./pace";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
 import { holdAt, turnOn } from "@/acts/spin";
@@ -193,7 +194,7 @@ export function Journey() {
     // Scrolled into, a chapter opens on its first picture, however far the page ran on while it loaded.
     let waiting = false;
     // Measure successive windows so late, expensive shots can also adapt.
-    let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
+    const pace = new Pace(tier.current!.limits);
     // The last picture of the scene we leave stays up, drifting into the next one's air, until that one is ready.
     let held = false, shoot = false, way = 1, push: [zoom: number, drift: number, at: string] = [1, 0, "50% 50%"];
     const hold = (from: ActId, to: ActId) => {
@@ -219,31 +220,11 @@ export function Journey() {
     let even = 0, unseen = 0;
     const fixed = new URLSearchParams(location.search).has("fixed");
     const govern = (ms: number) => {
-      if (fixed || cover > 0.01 || ms > 400 || document.hidden) return;
-      acc += ms;
-      if (++frames < 24) return;
-      const avg = acc / frames;
-      acc = frames = 0;
-      slow = avg > 18 ? slow + 1 : 0;
-      fast = avg < 17.2 ? fast + 1 : 0;
-      // Retry one step at a time. Back off after a failed recovery to avoid pulsing.
-      if (fast >= recoverAfter && (scale.current < 1 || tier.current?.lean)) {
-        fast = 0;
-        recoverAfter = Math.min(40, recoverAfter * 2);
-        if (scale.current < 1) {
-          scale.current = Math.min(1, scale.current + .08);
-          live.current?.resize(innerWidth * scale.current, innerHeight * scale.current);
-        } else tier.current!.lean = false;
-        return;
-      }
-      if (slow < 2 || scale.current <= .58) return;
-      slow = 0;
-      if (tier.current?.post && !tier.current.lean) {
-        tier.current.lean = true;
-        return;
-      }
-      // Give up only as many pixels as the frame is late by.
-      scale.current = Math.max(0.58, scale.current * Math.min(.95, Math.max(.84, Math.sqrt(16.2 / avg))));
+      if (fixed || cover > 0.01 || ms > 400 || document.hidden || !tier.current) return;
+      const changed = pace.tick(ms, tier.current.post);
+      tier.current.lean = pace.lean;
+      if (!changed) return;
+      scale.current = pace.scale;
       live.current?.resize(innerWidth * scale.current, innerHeight * scale.current);
     };
     // Most of these stay as they were from frame to frame, and even rewriting the same value costs time.
@@ -273,7 +254,8 @@ export function Journey() {
     };
     const resetClock = () => {
       last = performance.now();
-      acc = frames = sample = elapsed = slow = fast = 0;
+      sample = elapsed = 0;
+        pace.pause();
       durations.length = 0;
     };
     document.addEventListener("visibilitychange", resetClock);
@@ -331,10 +313,11 @@ export function Journey() {
           durations.length = 0;
           sample = elapsed = t = 0;
           if (stats.current) stats.current.textContent = want + " …";
-          scale.current = 1;
+          // A phone starts each scene at the size the last one settled on, and does not stumble its way down again.
+          pace.reset(tier.current!.phone ? pace.scale : 1);
+          scale.current = pace.scale;
           tier.current!.lean = false;
-          acc = frames = slow = even = unseen = fast = 0;
-          recoverAfter = 6;
+          even = unseen = 0;
           requestAnimationFrame(() => (swapping = false));
         }
       } else if (want === actRef.current) {

@@ -1,9 +1,15 @@
+import type { Limits } from "./pace";
+
 export type Tier = {
   name: "high" | "mid" | "low";
   dpr: number;
   post: boolean;
   dof: boolean;
   density: number;
+  /** How far the picture may shrink when the device falls behind. */
+  limits: Limits;
+  /** Held in the hand: a dense screen seen from close by. */
+  phone: boolean;
   /** Set while a scene runs behind: skip the finishing effects that cost most. */
   lean?: boolean;
 };
@@ -39,9 +45,14 @@ export function detectTier(lower = 0): Tier {
   if (lower > 0) name = lower === 1 && name === "high" ? "mid" : "low";
   if (forced === "low" || forced === "mid" || forced === "high") name = forced;
   const dpr = devicePixelRatio || 1;
-  if (name === "high") return { name, dpr: Math.min(dpr, 1.5), post: true, dof: true, density: 1 };
-  if (name === "mid") return { name, dpr: Math.min(dpr, 1.25), post: true, dof: false, density: 0.55 };
-  return { name, dpr: 1, post: false, dof: false, density: 0.3 };
+  // A phone has three screen pixels where a monitor has one, and is held close: what is sharp enough on a desk shows
+  // as blocks there. Its picture is small, so twice the density still comes to fewer pixels than a laptop draws.
+  const size = name === "low" ? Math.min(dpr, phone ? 1.25 : 1) : Math.min(dpr, phone ? 2 : name === "high" ? 1.5 : 1.25);
+  const limits = phone ? { soft: Math.min(1, (name === "low" ? 1 : 1.3) / size), hard: Math.min(1, 1 / size) } : { soft: 0.7, hard: 0.58 };
+  const all = { name, dpr: size, limits, phone };
+  if (name === "high") return { ...all, post: true, dof: true, density: 1 };
+  if (name === "mid") return { ...all, post: true, dof: false, density: 0.55 };
+  return { ...all, post: false, dof: false, density: 0.3 };
 }
 
 /** Asks the browser again when told to: after a crash it may refuse for a while. */

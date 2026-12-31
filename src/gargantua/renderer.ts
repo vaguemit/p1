@@ -35,6 +35,8 @@ export interface GargantuaParams extends SimulationParams {
   roll?: number;
   /** 0 far out, against black. 1 close in, where the glare hangs in the lens as a cold teal haze. */
   haze?: number;
+  /** The least of its full size the picture may shrink to when frames come late, 0 to 1. */
+  least?: number;
 }
 
 export interface WebGLError {
@@ -294,7 +296,7 @@ export class WebGLRenderer {
       ? this.bloomManager.beginScene(forceOffscreen)
       : null;
     // A direct canvas pass has no later upscaler to fill the viewport.
-    dynamicRenderScale = targetFB ? Math.min(1, dynamicRenderScale) : 1;
+    dynamicRenderScale = targetFB ? Math.min(1, Math.max((params as GargantuaParams).least ?? 0, dynamicRenderScale)) : 1;
     gl.bindFramebuffer(gl.FRAMEBUFFER, targetFB);
 
     gl.viewport(

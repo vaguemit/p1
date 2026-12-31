@@ -54,7 +54,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
     return {
       ...DEFAULT_PARAMS,
       // a thin disc, little more than four times as wide as the shadow, seen from nearer than the engine's own default
-      ...(!own && { zoom: 29, diskSize: 25, diskScaleHeight: 0.085, diskDensity: 9 }),
+      ...(!own && { zoom: 29, diskSize: 25, diskScaleHeight: 0.085, diskDensity: 9, least: tier.phone ? 0.6 : 0 }),
       features: light ? { ...f, rayTracingQuality: "medium" } : f,
       quality: light ? "medium" : f.rayTracingQuality,
       performancePreset: light ? "balanced" : "ultra-quality",
@@ -65,7 +65,8 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
   const [params, setParams] = useState(base);
   // Every pixel is traced, so built-in graphics get a tenth fewer each way: the light is soft and the difference is
   // not visible, while the time saved keeps the ships in front of it moving evenly. ?fixed measures the full size.
-  const ratio = tier.name === "high" ? 1.5 : tier.name === "low" ? 0.68 : new URLSearchParams(location.search).has("fixed") ? 1 : 0.9;
+  // A phone's screen is far denser and its picture small, so it gets more, down to that size again if it is slow.
+  const ratio = tier.phone && !own ? (tier.name === "low" ? 1 : 1.5) : tier.name === "high" ? 1.5 : tier.name === "low" ? 0.68 : new URLSearchParams(location.search).has("fixed") ? 1 : 0.9;
   const [mouse, setMouse] = useState<MouseState>({ x: 0.5, y: 0.53 });
 
   useEffect(() => {
