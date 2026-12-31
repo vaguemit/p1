@@ -1,5 +1,5 @@
 /** Scenes call out the moment something happens; the sound, when it is on, answers. */
-export type Noise = "splash" | "crack" | "puff" | "clunk" | "lock" | "ignite";
+export type Noise = "splash" | "crack" | "puff" | "clunk" | "lock" | "ignite" | "crank";
 type Ear = (kind: Noise, level: number, pan: number) => void;
 let ear: Ear | undefined;
 export const cue = (kind: Noise, level = 1, pan = 0) => ear?.(kind, level, pan);

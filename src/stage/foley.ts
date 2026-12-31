@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import { liftTime, orbitTime, type ActId } from "./types";
+import { LEAVE, liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -10,7 +10,15 @@ const between = (x: number, a: number, b: number, c: number, d: number) => ease(
 
 // In vacuum nothing travels through the air. What is left comes through the metal the camera rides on.
 const PLACE: Record<ActId, (p: number) => Mix> = {
-  home: (p) => ({ leaves: 0.16, birds: 0.8 - 0.4 * p }),
+  home: (p) => {
+    // it catches, idles, backs out, waits while the wheel is wound over, pulls round, and goes by the camera
+    const going = between(p, LEAVE.back, LEAVE.back + 0.03, LEAVE.stop - 0.03, LEAVE.stop) * 0.4 + ease(p, LEAVE.go, LEAVE.lane), near = between(p, LEAVE.by - 0.16, LEAVE.by, LEAVE.by, LEAVE.by + 0.09);
+    return {
+      leaves: 0.16 + 0.12 * near, birds: 0.8 - 0.6 * ease(p, LEAVE.start, LEAVE.start + 0.02),
+      engine: ease(p, LEAVE.start + 0.016, LEAVE.start + 0.024) * (0.16 + 0.16 * going + 0.42 * near),
+      rpm: 0.06 + 0.5 * between(p, LEAVE.start + 0.014, LEAVE.start + 0.024, LEAVE.start + 0.026, LEAVE.start + 0.045) + 0.42 * going,
+    };
+  },
   earth: (p) => ({
     leaves: 0.14 + 0.5 * between(p, 0.5, 0.56, 0.78, 0.9) + 0.2 * between(p, 0.19, 0.24, 0.45, 0.5),
     engine: 0.25 * ease(p, 0.02, 0.12) + 0.6 * between(p, 0.19, 0.22, 0.72, 0.84),
@@ -234,7 +242,14 @@ export class Foley {
         this.ring(2600 - i * 260, 240, 0.16, 0.05 * level, pan + (Math.random() - 0.5), after);
       }
     } else if (kind === "puff") this.burst({ buffer: this.brown, type: "lowpass", from: 420, to: 170, rise: 0.02, fall: 0.22, level: 0.30 * level, pan });
-    else if (kind === "ignite") {
+    else if (kind === "crank") {
+      // the starter drags the engine over a few times before it fires
+      for (let i = 0; i < 6; i++) {
+        this.burst({ type: "bandpass", from: 360 + i * 22, to: 250, q: 3, rise: 0.02, fall: 0.10, level: 0.16 * level, pan, after: i * 0.125 });
+        this.ring(118 + i * 5, 92, 0.11, 0.07 * level, pan, i * 0.125);
+      }
+      this.burst({ buffer: this.brown, type: "lowpass", from: 700, to: 140, rise: 0.03, fall: 0.5, level: 0.5 * level, pan, after: 0.74 });
+    } else if (kind === "ignite") {
       this.burst({ buffer: this.brown, type: "lowpass", from: 900, to: 90, rise: 0.05, fall: 2.2, level: 0.75 * level, pan });
       this.ring(58, 27, 1.1, 0.4 * level);
     } else {
