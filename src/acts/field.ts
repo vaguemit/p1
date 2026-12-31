@@ -12,6 +12,8 @@ const EDGE = 3.95, GAP = 0.235, LUT_W = 512, LUT_H = 256;
 /** Reads the baked atmosphere. Same function names as the farmhouse sky, so every shader can use either. */
 export const FIELD_SKY = /* glsl */ `
   uniform float uT, uDay, uClear; uniform vec3 uSun; uniform sampler2D tAir;
+  // The chase opens in the farmhouse's own morning (1) and clears to its own hour (0). tAir already holds the mixture.
+  uniform float uDawn;
   vec3 air(vec3 d){ return texture2D(tAir, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(clamp(d.y, .0004, .9999)))).rgb; }
   vec3 hazeCol(vec3 d){ return air(normalize(vec3(d.x, .035, d.z))); }
   vec3 skyCol(vec3 d){
@@ -55,8 +57,8 @@ export const FIELD_LIGHT = /* glsl */ `
   // how deep a point stands in the crop, measured from the nearest open ground
   float inside(vec3 P){ return uLane > .5 ? max(abs(P.x) - uLane, 0.) : P.z > -3. ? max(abs(P.x - pathX(P.z)) - 1.5, 0.) : 3.; }
   const float CROP = 2.12;
-  vec3 sunCol(){ return vec3(2.35, 2.02, 1.52); }
-  vec3 ambCol(){ return vec3(.34, .43, .56); }
+  vec3 sunCol(){ return mix(vec3(2.35, 2.02, 1.52), vec3(2.26, 1.035, .393), uDawn); }
+  vec3 ambCol(){ return mix(vec3(.34, .43, .56), vec3(.275, .26, .32), uDawn); }
   float canopySun(vec3 P){
     float sx = sign(uSun.x), ax = P.x * sx, side = max(abs(uSun.x), .05);
     float enter = abs(P.x) < uLane ? (uLane - ax) / side : 0.;
