@@ -164,10 +164,10 @@ const OLD_PAINT = /* glsl */ `
   // chalked white under years of brown field dirt. Rain has pulled it into streaks, and the white still reads through it everywhere
   vec3 paint = mix(vec3(.50,.475,.415), vec3(.66,.635,.565), smoothstep(.36, .62, broad));
   float film = clamp(.70 + 2.1 * (.47 - broad) + side * 1.5 * (run - .46) + .5 * (fine - .5), .16, 1.);
-  paint = mix(paint, mix(vec3(.120,.098,.070), vec3(.185,.150,.105), smoothstep(.42, .66, flake)), film * .66) * (.86 + .3 * fine);
+  paint = mix(paint, mix(vec3(.120,.098,.070), vec3(.185,.150,.105), smoothstep(.42, .66, flake)), film * .80) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
-  float peel = smoothstep(.62, .69, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
+  float peel = smoothstep(.595, .665, wear), rust = smoothstep(.552, .61, wear + .12 * (fine - .5)), lip = smoothstep(.515, .540, wear) * (1. - peel);
   float below = side * smoothstep(.40, .62, run); if (below > .004) below *= smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low);
   vec3 steel = mix(vec3(.175,.128,.100), vec3(.105,.082,.070), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
   paint = mix(paint, vec3(.66,.64,.58), lip * .45); // the lifted rim still shows clean white
@@ -178,12 +178,12 @@ const OLD_PAINT = /* glsl */ `
   // It left the factory white. Soot and soil have greyed it unevenly, and where hands, rain and corn
   // have rubbed the film thin the old white shows, yellowed and never clean.
   float rubbed = smoothstep(.42, .60, broad * .50 + flake * .34 + fine * .16);
-  paint = mix(paint, vec3(.165,.150,.128), mix(.34, .04, rubbed));
-  paint = mix(paint, vec3(.60,.570,.490) * (.80 + .28 * fine), rubbed * .62);
-  paint *= vec3(1.09, .945, .80); // the open sky fills every shaded side with blue; aged paint is yellower than that
+  paint = mix(paint, vec3(.165,.150,.128), mix(.52, .16, rubbed));
+  paint = mix(paint, vec3(.60,.570,.490) * (.80 + .28 * fine), rubbed * .36);
+  paint *= vec3(.90, .765, .63); // the open sky fills every shaded side with blue; aged paint is yellower than that
   paint = mix(paint, mix(steel, oxide, rust), peel);
-  float dust = clamp(.16 + low * (.70 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
-  diffuseColor.rgb = mix(paint, vec3(.330,.245,.155), dust * .9);
+  float dust = clamp(.21 + low * (.70 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
+  diffuseColor.rgb = mix(paint, vec3(.290,.212,.132), dust * .9);
   roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = 0.; // bare spots are primer and rust, never mirrors
   normal = rough3(normal, .0011 * lip - .0014 * peel + .0009 * rust * fine);`;
 
@@ -650,12 +650,12 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     vertexShader: `${TRACK} attribute vec4 seed; uniform float uT, uSpray; varying vec2 vQ; varying float vA, vK; varying vec3 vW;
       void main(){ // From the air the trail hangs over the road for a hundred metres and leans away downwind.
         float far = step(uDir, 0.), L = mix(62., 128., far); float behind = mod(uDir * uS - seed.x * L, L); float age = behind / L; // 0 at the wheels
-        vec3 c = vec3((step(.5, seed.y) * 2. - 1.) * .8 + (seed.z - .5) * (.4 + age * 4.5), .12 + age * (1.3 + seed.w * 1.7) * (1. + 1.4 * far), uDir * (1.7 + behind));
+        vec3 c = vec3((step(.5, seed.y) * 2. - 1.) * .8 + (seed.z - .5) * (.4 + age * 4.5), .12 + age * (1.9 + seed.w * 2.3) * (1. + .78 * far), uDir * (1.7 + behind));
         // One puff in three is grit that clings to the turning wheels before it lets go.
         float grit = step(seed.w, .33) * (1. - far);
         c.z = mix(c.z, uDir * (1.5 + behind * .10), grit); c.y = mix(c.y, .10 + .5 * age * seed.z, grit);
-        c.x += pathX(c.z) - age * age * mix(4., 13., far); float size = mix(.28 + age * mix(3.4, 6.2, far) * (.6 + seed.w * .6), .16 + .75 * age, grit);
-        vA = smoothstep(0., .03, age) * pow(1. - age, 1.7) * uSpray * mix(1., 1.5, max(far, grit)) * (uLane < .5 ? .6 : 1.); vQ = position.xy; vK = seed.w + seed.z; vW = c;
+        c.x += pathX(c.z) - age * age * mix(4., 13., far); float size = mix(.34 + age * mix(5.0, 6.2, far) * (.6 + seed.w * .6), .16 + .75 * age, grit);
+        vA = smoothstep(0., .03, age) * pow(1. - age, 1.7) * uSpray * mix(1.3, 1.6, max(far, grit)) * (uLane < .5 ? .85 : 1.); vQ = position.xy; vK = seed.w + seed.z; vW = c;
         vec4 mv = viewMatrix * vec4(c, 1.); float near = smoothstep(.4, 3.4, -mv.z); vA *= near; mv.xy += position.xy * size; gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `#define OCT 3\n${NOISE}${sky_}${light_}${SMOKE} varying vec2 vQ; varying float vA, vK; varying vec3 vW;
       void main(){ float r = length(vQ); if (r > 1.) discard; vec3 V = normalize(vW - cameraPosition);
@@ -665,7 +665,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           c = vec3(.46,.355,.245) * (sunCol() * canopySun(vW) * (.30 + .16 * vQ.y + .95 * pow(max(dot(V, uSun), 0.), 5.)) + mix(ambCol(), vec3(1.16, .98, .76) * dot(ambCol(), vec3(.333)), .8) * (.75 + .75 * uClear)); // shade lit by the soil, not the blue sky
         #endif
         c *= .55 + .85 * sm.r;
-        gl_FragColor = vec4(c, a * ${home ? ".40" : "(.40 + .34 * uClear)"});
+        gl_FragColor = vec4(c, a * ${home ? ".40" : "(.56 + .40 * uClear)"});
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -884,7 +884,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const speed = dt && !cut ? v : 0;
     u.uWake.value = dt && !cut ? lerp(u.uWake.value,speed,1-Math.exp(-dt*13)) : 0;
     // Dust hangs in the air while the scroll rests: less of it, and it thins once the truck has stopped.
-    const hanging = home ? 0 : .62 * (1 - .55*ramp(p,.955,1)) + .5*window4(p,.87,.895,.94,.97);
+    const hanging = home ? 0 : .62 * (1 - .55*ramp(p,.955,1)) + 1.0*window4(p,.87,.895,.95,.985);
     spray = dt && !cut ? Math.max(speed, hanging, spray*Math.exp(-dt*2.8)) : hanging;
     u.uSpray.value = spray;
     u.uHouse.value = home ? -27 : -10000;
@@ -1326,7 +1326,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         if (!lacquer.has(mat)) {
           const next = tier.name === "low" || mat.name === "paint" ? mat : coated(mat, { anisotropy: 0.5 });
           lacquer.set(mat, mat.name === "paint" ? (next.envMapIntensity = .45, weather(next, "old-paint", {}, OLD_PAINT)) : weather(next, "old-chrome", {}, `
-            float film = clamp(smoothstep(1.1, .3, vAt.y) * .5 + .75 * grime(vAt * 3.7, face), 0., .9), pit = smoothstep(.56, .66, grime(vAt * 8., face));
+            float film = clamp(.18 + smoothstep(1.1, .3, vAt.y) * .6 + .85 * grime(vAt * 3.7, face), 0., .95), pit = smoothstep(.56, .66, grime(vAt * 8., face));
             diffuseColor.rgb = mix(diffuseColor.rgb * .62, vec3(.23,.175,.12), film * .75); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.17,.066,.026), pit * .8);
             roughnessFactor = mix(max(roughnessFactor, .38), .93, max(film, pit)); metalnessFactor *= 1. - max(film * .9, pit);`));
           if (next !== mat) mat.dispose();
