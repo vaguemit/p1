@@ -86,11 +86,28 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
     };
     mat.customProgramCacheKey = () => key + "passage";
   });
+  const detach = new THREE.Vector3(), inverse = new THREE.Quaternion();
   const from = new THREE.Vector2(), to = new THREE.Vector2(), aim = new THREE.Vector2(), at = new THREE.Vector2();
   const eye = new THREE.Vector3(), mark = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), seat = new THREE.Matrix4();
   return {
     body, touch,
+    /** Still a long way off: a bright grain crossing the stars towards a small flaw in them. */
+    adrift(k: number, t: number, gate: THREE.Vector2) {
+      ranger.position.set(0, -AXLE, PORT+STERN);
+      ranger.rotation.y = 0;
+      centre.value.set(0, 0, -1e5);
+      touch.value.w = 0;
+      body.scale.setScalar(1);
+      body.position.set(lerp(.62, .06, k) * gate.x, lerp(-.13, .02, k) * gate.y, -1).multiplyScalar(lerp(1500, 2050, k));
+      body.rotation.set(-.3, .75, .1, "YXZ");
+      model.rotation.z = -.11 * t - 1.2 * k;
+    },
     update(p: number, t: number, gate: THREE.Vector2) {
+      // Depart along the collar axis before banking away toward the sea.
+      const release = ramp(p,.91,1);
+      ranger.position.set(0, -AXLE, PORT+STERN+24*release);
+      ranger.rotation.y = -.65*release;
+      body.scale.setScalar(1);
       const D = away(p, gate), n = D - 1, still = 1 - ramp(p, 0, .74);
       to.set(.19 * gate.x * still, -.04 * still);
       centre.value.set(to.x * D, to.y * D, -D).multiplyScalar(MOUTH);
@@ -127,6 +144,12 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
       const turn = 1 - ramp(p, .05, .56);
       body.rotation.set(-.16 - .42 * turn, .22 + .62 * turn, .12 * turn, "YXZ");
       model.rotation.z = -.11 * t - 1.9 * p;
+      if (release > 0) {
+        // Leave the spinning frame after clearing the port. Aim inside the portrait gate too.
+        inverse.multiplyQuaternions(body.quaternion, model.quaternion).invert();
+        detach.set(-.59*gate.x, -.52*gate.y, .67).multiplyScalar(s*MOUTH*release*release);
+        ranger.position.add(detach.applyQuaternion(inverse));
+      }
       // the mouth ripples outwards from the hull while the ship is passing through it
       const through = (p - ENTER) / .1;
       touch.value.set(at.x, at.y, 24 / MOUTH / Math.max(n, .2), through > -.35 && through < 1.6 ? Math.exp(-2.2 * Math.max(0, through)) * ramp(through, -.35, .1) : 0);
