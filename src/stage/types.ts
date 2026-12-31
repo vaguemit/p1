@@ -32,8 +32,8 @@ export const STAGING = { cutoff: .24, part: .30, relight: .47, away: .62 };
 /** Beside the ship: the second engine stops, its stage is let go, and the third engine lights. */
 export const SECOND = { cutoff: .17, part: .27, relight: .54 };
 /** The flight, the docking and home take 860 vh. For 125 more the ship flies on and the Earth shrinks behind it.
- *  For the last 150 its engines are cold and it drifts away from us into the dark. */
-export const HOMEWARD = 860 / (860 + 125 + 150), ADRIFT = (860 + 125) / (860 + 125 + 150);
+ *  For the last 190 its engines are cold and it drifts away from us into the dark. */
+export const HOMEWARD = 860 / (860 + 125 + 190), ADRIFT = (860 + 125) / (860 + 125 + 190);
 export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
 /** Saturn alone, then the crossing under the rings, take 260 vh. The night side follows. */
 export const SATURN_LEG = 260 / (260 + 100);
@@ -75,7 +75,7 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 500 },
   { id: "earth", label: "The Pursuit", vh: 735 },
   { id: "launch", label: "Liftoff", vh: 786 },
-  { id: "orbit", label: "Endurance", vh: 1135 },
+  { id: "orbit", label: "Endurance", vh: 1175 },
   { id: "saturn", label: "Saturn", vh: 360 },
   { id: "wormhole", label: "The Crossing", vh: 485 },
   { id: "water", label: "Miller’s Planet", vh: 1260 },
