@@ -16,7 +16,7 @@ const assert = require("node:assert/strict");
     page.on("console",m=>{if(m.type()==="error")errors.push(m.text())});
     const base = process.env.QA_URL || "http://127.0.0.1:3210/";
     await page.goto(base+"?motion=1&debug=shaders&act=earth&p=.45"+(phone ? "" : "&fixed&tier="+tier));
-    for (const [act,from,to] of [["earth",.45,.845],["orbit",.02,.56],["orbit",.61,.98],["saturn",.42,.72]]) {
+    for (const [act,from,to] of [["earth",.45,.845],["orbit",.02,.51],["orbit",.56,.98],["saturn",.38,.70]]) {
       if (act!=="earth") await page.locator(".rail button").nth(act==="orbit" ? 3 : 4).evaluate(el=>el.click());
       await page.waitForFunction(a=>document.querySelector("output")?.textContent.startsWith(a+" ·"),act);
       if(act==="earth") console.log(await page.evaluate(()=>{
