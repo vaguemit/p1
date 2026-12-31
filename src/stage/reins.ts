@@ -42,6 +42,10 @@ export class Reins {
     removeEventListener("pointerdown", this.grab);
   }
 
+  /** Whether the page is being pushed along, and not sent somewhere. */
+  get pushed() { return this.pushing; }
+  /** A new chapter has the stage: the film stands still at its edge. */
+  enter() { this.speed = 0; this.leaving = null; this.rested = [0, 0]; }
   /** The next move is a jump, not a push. */
   free = () => { this.pushing = false; };
   private push = () => {

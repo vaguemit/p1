@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import { ARRIVED, LEAVE, REVEAL, STAGING, hullTime, liftTime, orbitTime, type ActId } from "./types";
+import { ARRIVED, LEAVE, REVEAL, STAGING, homeTime, hullTime, liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -10,7 +10,8 @@ const between = (x: number, a: number, b: number, c: number, d: number) => ease(
 
 // In vacuum nothing travels through the air. What is left comes through the metal the camera rides on.
 const PLACE: Record<ActId, (p: number) => Mix> = {
-  home: (p) => {
+  home: (x) => {
+    const p = homeTime(x);
     // it catches, idles, backs out, waits while the wheel is wound over, pulls round, and goes by the camera
     const going = between(p, LEAVE.back, LEAVE.back + 0.03, LEAVE.stop - 0.03, LEAVE.stop) * 0.4 + ease(p, LEAVE.go, LEAVE.lane), near = between(p, LEAVE.by - 0.16, LEAVE.by, LEAVE.by, LEAVE.by + 0.09);
     return {
@@ -24,7 +25,7 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     engine: 0.42 * (1 - ease(p, 0.01, 0.06)) + 0.25 * ease(p, 0.09, 0.17) + 0.6 * between(p, 0.19, 0.235, 0.72, 0.84),
     rumble: 0.34 * between(p, 0.44, 0.565, 0.595, 0.66) + 0.24 * ease(p, 0.965, 1), // the harvester, felt before it is alongside; and something much larger, a long way off
     rpm: 0.35 + 0.4 * ((p * 7) % 1) * (1 - ease(p, 0.72, 0.8)),
-    drone: 0.34 * between(p, 0.045, 0.075, 0.09, 0.13) + 0.3 * between(p, 0.25, 0.28, 0.3, 0.36) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
+    drone: 0.34 * between(p, 0.012, 0.055, 0.09, 0.13) + 0.3 * between(p, 0.25, 0.28, 0.3, 0.36) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
   }),
