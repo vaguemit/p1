@@ -8,7 +8,9 @@ import * as THREE from "three";
 import { shake, weather } from "./effects";
 import { Rail, clamp, ramp, rng, window4 } from "./kit";
 import { assembly } from "./parts";
-import { AXLE, ENGINES, STERN } from "./ranger";
+import { engines, type Nozzles } from "./plume";
+import { AXLE, OUTLETS, STERN } from "./ranger";
+import { spin } from "./spin";
 import type { Tier } from "@/stage/tier";
 
 /** Engine off, joint opens, the shot turns to look ahead, the docking begins. */
@@ -29,16 +31,8 @@ const BEHIND = new Rail([
   { p: CUT, pos: [13.5,5.6,-23], at: [-3,.4,30] },
 ]);
 
-const GAS = {
-  transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-  vertexShader: "varying vec2 v; varying float vF; void main(){ v = uv; vec4 e = modelViewMatrix * vec4(position, 1.); vec3 n = normalize(normalMatrix * normal); vF = abs(dot(n, normalize(e.xyz))); gl_Position = projectionMatrix * e; }",
-  fragmentShader: `uniform float uGo, uT; uniform vec3 uHot, uCool; varying vec2 v; varying float vF; void main(){
-    float flutter = .9 + .1 * sin(uT * 53. + v.y * 23.), a = uGo * flutter * pow(clamp(v.y, 0., 1.), 2.6) * smoothstep(0., .85, vF);
-    gl_FragColor = vec4(mix(uCool, uHot, pow(v.y, 7.)) * a, 1.);
-    #include <tonemapping_fragment>
-    #include <colorspace_fragment>
-  }`,
-};
+/** The one bell under the stage. Its walls are the first thing to glow and the last to go dark. */
+const BELL: Nozzles = { at: [[0,0,-13.9]], half: [1.34,1.34], long: 46, wide: 5.2, deep: 2.9, plate: .8, hot: 0xffdcb0, cool: 0x7a93d6, power: .8, light: [60,240] };
 
 /** The top of the rocket seen in the liftoff: tank, open skirt with one bell, and the adapter. */
 function upperStage(tier: Tier) {
@@ -85,7 +79,7 @@ function upperStage(tier: Tier) {
   return stage;
 }
 
-export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; endurance: THREE.Group }, tier: Tier) {
+export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; endurance: THREE.Group }, tier: Tier, lamp?: THREE.PointLight) {
   const rig = new THREE.Group(), stage = upperStage(tier), ship = new THREE.Group(), far = new THREE.Group();
   craft.ranger.position.set(0,-AXLE,0);
   ship.add(craft.ranger);
@@ -95,17 +89,9 @@ export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; end
   scene.add(rig);
 
   // ---------- exhaust ----------
-  const uT = { value: 0 }, plume = (near: number, wide: number, long: number, hot: number, cool: number, to: THREE.Object3D, x: number, y: number, z: number) => {
-    const go = { value: 0 }, colour = (c: number, k: number) => ({ value: new THREE.Color(c).multiplyScalar(k) });
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(near,wide,long,36,1,true).translate(0,-long/2,0).rotateX(Math.PI/2),
-      new THREE.ShaderMaterial({ ...GAS, uniforms: { uGo: go, uT, uHot: colour(hot,2.6), uCool: colour(cool,.42) } }));
-    m.position.set(x,y,z);
-    m.renderOrder = 14;
-    to.add(m);
-    return { m, go };
-  };
-  const main = [plume(1.2,7.5,30,0xffd9a8,0x5a78c8,stage,0,0,-13.7), plume(.7,2.6,11,0xfff0d8,0xff9a52,stage,0,0,-13.4)];
-  const own = ENGINES.map(([x,y]) => plume(.26,.9,5.2,0xdfeaff,0x4a7cff,ship,x,y-AXLE,-STERN));
+  const uT = { value: 0 }, main = engines(BELL,uT,lamp), own = engines({ ...OUTLETS, at: OUTLETS.at.map(([x,y,z]) => [x,y-AXLE,z] as const) },uT,lamp);
+  stage.add(main.root);
+  ship.add(own.root);
 
   // ---------- the clamp band springs apart in two halves ----------
   const band = [0,1].map(i => {
@@ -143,7 +129,7 @@ export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; end
 
   const at = new THREE.Vector3();
   return {
-    rig, ship, stage, far,
+    rig, ship, stage, far, warm() { main.warm(); own.warm(); },
     /** Moves everything and the camera. Returns what the shadows should centre on. */
     update(p: number, t: number, cam: THREE.PerspectiveCamera, pixels: number) {
       if (passes(heard, p, FREE)) cue("clunk", .7);
@@ -161,7 +147,7 @@ export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; end
       ship.position.set(0,0,ahead ? 0 : STERN + 11*gone);
       stage.position.set(-.5*gone,-2.2*gone,-15*gone);
       stage.rotation.set(-.20*gone,.13*gone,.5*gone);
-      for (const { m, go } of main) { go.value = burn; m.visible = burn > .004; }
+      main.set(burn, burn + (1-burn)*.62*(1-ramp(p,CUTOFF,CUTOFF+.16)));
       band.forEach((b,i) => {
         const k = i ? 1 : -1;
         b.visible = !ahead;
@@ -173,13 +159,13 @@ export function separation(scene: THREE.Scene, craft: { ranger: THREE.Group; end
 
       // It burns ahead, coasts, and turns its stern to the port it will meet.
       const thrust = window4(p,AHEAD-.02,AHEAD+.01,.50,.525);
-      for (const { m, go } of own) { go.value = ahead ? thrust : 0; m.visible = go.value > .01; }
+      own.set(ahead ? thrust : 0, ahead ? Math.max(thrust, .7*(1-ramp(p,.50,CUT))) : 0);
       const flip = ahead ? ramp(p,.535,CUT) : 0;
       ship.rotation.set(-.16*Math.sin(Math.PI*flip), Math.PI*flip, ahead ? .10*Math.sin((p-AHEAD)*22) : 0, "YXZ");
       const near = clamp((p - AHEAD) / (CUT - AHEAD));
       far.position.set(-2.2,1.2,1).multiplyScalar(1500*Math.pow(.105,Math.pow(near,.85)));
       far.position.set(far.position.z*-.075,far.position.z*.03,far.position.z);
-      craft.endurance.rotation.set(0,Math.PI,.32*t + 2.4*p);
+      craft.endurance.rotation.set(0,Math.PI,spin());
       far.rotation.set(.12,-.34,0);
 
       const v = (ahead ? BEHIND : BESIDE).sample(p), tall = clamp((1.1-cam.aspect)/.6), back = 1 + (ahead ? .5 : 1.15)*tall;
