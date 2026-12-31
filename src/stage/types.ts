@@ -48,7 +48,7 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "wormhole", label: "The Crossing", vh: 485 },
   { id: "water", label: "Miller’s Planet", vh: 1260 },
   { id: "ice", label: "Mann’s Planet", vh: 440 },
-  { id: "blackhole", label: "Gargantua", vh: 340 },
+  { id: "blackhole", label: "Gargantua", vh: 450 },
   { id: "tesseract", label: "The Tesseract", vh: 700 },
 ];
 

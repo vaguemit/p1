@@ -68,7 +68,7 @@ export const BEATS: Beat[] = [
     ),
   },
   {
-    act: "blackhole", t: [0.06, 0.16, 0.42, 0.54], side: "low",
+    act: "blackhole", t: [0.06, 0.14, 0.36, 0.44], side: "low",
     body: (<><h2>A black hole, computed live</h2><p className="lead">Light bends around a spinning mass, traced for every pixel, with the physics running in Rust. Keep scrolling, or press the dark centre, to fall in.</p></>),
   },
   {

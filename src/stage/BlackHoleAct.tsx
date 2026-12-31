@@ -58,7 +58,9 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [params, setParams] = useState(base);
-  const ratio = tier.name === "high" ? 1.5 : tier.name === "mid" ? 1 : 0.68;
+  // Every pixel is traced, so built-in graphics get a tenth fewer each way: the light is soft and the difference is
+  // not visible, while the time saved keeps the ships in front of it moving evenly. ?fixed measures the full size.
+  const ratio = tier.name === "high" ? 1.5 : tier.name === "low" ? 0.68 : new URLSearchParams(location.search).has("fixed") ? 1 : 0.9;
   const [mouse, setMouse] = useState<MouseState>({ x: 0.5, y: 0.53 });
 
   useEffect(() => {
