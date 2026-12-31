@@ -1,6 +1,7 @@
 /** The last minute of the climb, seen from cameras bolted to the hull: the burn, the empty stage letting go, and the edge of the air. */
 import * as THREE from "three";
 import { SMOKE } from "./effects";
+import { STAGING } from "@/stage/types";
 import { NOISE, clamp, lerp, ramp, rng } from "./kit";
 import type { assembly } from "./parts";
 
@@ -81,7 +82,7 @@ export const BELOW = /* glsl */ `
   }`;
 
 /** The fire behind the last engine, seen down the length of the stack, and the gas that bursts from the joint. */
-export function exhaust(uniforms: Record<string, THREE.IUniform>) {
+export function exhaust(uniforms: Record<string, THREE.IUniform>, size = 1, thin = 0) {
   const uGo = { value: 0 }, uPuff = { value: 0 }, quad = new THREE.PlaneGeometry(2, 2);
   const sheet = (body: string, extra: Record<string, THREE.IUniform>, size: number, adding = false) => {
     const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({
@@ -95,18 +96,23 @@ export function exhaust(uniforms: Record<string, THREE.IUniform>) {
   const fire = sheet(`float r = length(q), a = atan(q.y, q.x), n = fbm(vec2(a * 2.1, r * 3. - time * 1.4)), m = fbm(q * 5. + vec2(0., -time * .9) + n);
     float lobe = smoothstep(.62 + .34 * n, .10, r * (1.05 - .3 * m)), core = exp(-r * r * 22.);
     vec3 c = mix(vec3(1.5, .52, .20), vec3(5.2, 3.6, 2.2), smoothstep(.15, .85, lobe * (.55 + .8 * m))) + vec3(9., 7.4, 5.4) * core;
-    gl_FragColor = vec4(c, clamp(lobe * (.45 + .8 * m) + core, 0., 1.) * uGo);`, { uGo }, 17);
-  const veil = sheet(`float r = length(q), n = fbm(q * 2.6 + time * .12); gl_FragColor = vec4(vec3(1., .82, .62) * (.17 * exp(-r * r * 5.) + .10 * exp(-r * 2.5)) * (.7 + .6 * n) * uGo * smoothstep(1., .6, r), 1.);`, { uGo }, 62, true);
+    gl_FragColor = vec4(c, clamp(lobe * (.45 + .8 * m) + core, 0., 1.) * uGo * ${(1 - .55 * thin).toFixed(2)});`, { uGo }, 17 * size);
+  const veil = sheet(`float r = length(q), n = fbm(q * 2.6 + time * .12); gl_FragColor = vec4(vec3(1., .82, .62) * (.085 * exp(-r * r * 5.) + .045 * exp(-r * 2.5)) * (.7 + .6 * n) * uGo * smoothstep(1., .6, r), 1.);`, { uGo }, 62 * size, true);
   const gas = sheet(`float r = length(q); if (r > 1. || uGo <= 0. || uGo >= 1.) discard; float n = fbm(q * 3. + uGo * 1.5); vec3 s = smoke(clamp(q * .5 + .5, 0., 1.), .2 + .7 * uGo);
     float ring = smoothstep(.0, .35, uGo * 1.25 - abs(r - uGo * .8) * 1.2) * smoothstep(1., .6, r); gl_FragColor = vec4(mix(vec3(.62, .60, .66), vec3(1.5, 1.38, 1.2), s.r + .4 * (n - .4)), ring * s.g * (.4 + n) * pow(1. - uGo, 1.4) * 1.5);`, { uGo: uPuff }, 17);
   return { fire, veil, gas, uGo, uPuff };
 }
 
-export const STAGING = { part: .36, away: .66 };
+/** One climb for every shot: how far the ship has leaned over, how high it is, and how deep the blue has become. */
+export function altitude(x: number, up: THREE.Vector3) {
+  const lean = (10 + 63 * Math.pow(x, 1.4)) * Math.PI / 180;
+  up.set(-.06, Math.cos(lean), Math.sin(lean)).normalize();
+  return { height: .011 + .016 * x, blue: .56 + .38 * ramp(x, 0, 1) };
+}
 
 /** Moves the empty stage and the hull camera. x runs 0 to 1 over the three shots. */
-export function onHull(x: number, t: number, cam: THREE.PerspectiveCamera, lower: THREE.Object3D, up: THREE.Vector3) {
-  const wide = clamp((1.25 - cam.aspect) / .8), tremble = (k: number) => k * (Math.sin(t * 61) + .6 * Math.sin(t * 97 + 1));
+export function onHull(x: number, t: number, cam: THREE.PerspectiveCamera, lower: THREE.Object3D, thrust: number) {
+  const wide = clamp((1.25 - cam.aspect) / .8), tremble = (k: number) => k * thrust * (Math.sin(t * 61) + .6 * Math.sin(t * 97 + 1));
   cam.up.set(0, 0, 1);
   if (x < STAGING.part) {
     const k = x / STAGING.part;
@@ -114,25 +120,22 @@ export function onHull(x: number, t: number, cam: THREE.PerspectiveCamera, lower
     cam.position.set(.25 + tremble(.006), lerp(49.4, 47.6, k), lerp(6.0, 5.7, k) + tremble(.008));
     cam.fov = lerp(47, 52, k) + 16 * wide;
     cam.lookAt(-.1, 12, lerp(3.1, 2.7, k));
-    up.set(-.05, .985, .16).normalize();
   } else if (x < STAGING.away) {
     const k = (x - STAGING.part) / (STAGING.away - STAGING.part), fall = 1.2 * k + 30 * k * k;
     lower.position.set(.9 * k + 3.4 * k * k, -fall, 1.4 * k + 9.4 * k * k);
     lower.rotation.set(.10 * k + .34 * k * k, .5 * k, -.12 * k);
-    cam.position.set(-.55, lerp(44.2, 43.4, k), lerp(5.75, 6.0, k));
+    cam.position.set(-.55 + tremble(.004), lerp(44.2, 43.4, k), lerp(5.75, 6.0, k) + tremble(.005));
     cam.fov = lerp(50, 47, k) + 16 * wide;
     cam.lookAt(.5, 14, lerp(3.3, 4.6, k));
-    up.set(-.10, .97, .24).normalize();
   } else {
     const k = (x - STAGING.away) / (1 - STAGING.away);
-    cam.position.set(0, lerp(38.6, 38.2, k), lerp(6.5, 6.7, k));
+    cam.position.set(tremble(.003), lerp(38.6, 38.2, k), lerp(6.5, 6.9, k) + tremble(.004));
     cam.fov = lerp(46, 44, k) + 14 * wide;
     cam.lookAt(0, 16, lerp(2.6, 3.2, k));
     cam.rotateZ(lerp(-.10, -.16, k));
     const far = lerp(74, 150, 1 - (1 - k) ** 2);
     lower.position.set(lerp(.5, -2.5, k), -far, lerp(1, 6, k));
     lower.rotation.set(lerp(.55, 1.05, k), .6 + k, lerp(-.2, -.55, k));
-    up.set(-.06, lerp(.355, .315, k), .93).normalize();
   }
   cam.updateProjectionMatrix();
 }
