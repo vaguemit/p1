@@ -1,8 +1,9 @@
 /** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
 import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
-import type { ActFactory } from "@/stage/types";
+import { LIFT, liftTime, type ActFactory } from "@/stage/types";
 import { assembly } from "./parts";
+import { BELOW, STAGING, collar, exhaust, flash, lettering, onHull, stringers } from "./staging";
 import { ascent } from "./ascent";
 import { AXLE, STERN, loadRanger } from "./ranger";
 import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, mapNoise, readyNoise, disposeAll, ramp, rng, window4 } from "./kit";
@@ -11,38 +12,40 @@ import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weath
 const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, red = 0x724735;
 
+/** Two meshes that share one skin: the first stage with its collar, and everything above the joint. */
 function vehicle() {
-  const { tube, part, build } = assembly();
+  const parts = assembly(), { tube, part, build } = parts;
+  const angles=[0,1,2,3].map(i=>i*Math.PI/2);
+  const wrap=(y:number,h:number,w:number)=>{ for(const a of angles) part(new THREE.CylinderGeometry(4.176,4.176,h,10,1,true,a-w*.5,w),dark,0,y+h*.5,0); };
+  const raceway=(y:number,h:number)=>{ for(const a of angles) part(new THREE.BoxGeometry(.18,h,.13).translate(0,0,4.17).rotateY(a+.68),steel,0,y+h*.5,0); };
   // Continuous load path, flared thrust skirt and the adapter that carries the Ranger.
   tube(0,2,0,4.45,2.7,iron,4.15);
   tube(0,4.7,0,4.15,22.1,chalk);
-  tube(0,26.8,0,4.15,3.5,dark);
+  collar(parts,26.8,3.5);
+  raceway(5.1,21.5); wrap(4.7,8.3,.58); wrap(23.7,3.1,.44);
+  // Corrugated reinforcement around the stage coupling.
+  for(let i=0;i<80;i++)
+    part(new THREE.BoxGeometry(.086,3.28,.08).translate(0,0,4.155).rotateY(i*Math.PI/40),iron,0,28.54,0);
+  for (const y of [4.7,5.1,13,24.2,26.64]) tube(0,y,0,4.21,.12,steel);
+  for(const x of [-1.68,1.68])for(const z of [-1.68,1.68]){
+    tube(x,0,z,1.47,1.81,dark,.6);
+    tube(x,1.81,z,.6,.24,steel);
+    for(let j=0;j<5;j++)tube(x,j*.29,z,1.5-j*.139,.065,steel);
+  }
+  const lower=build();
+  tube(0,27.6,0,1.35,2.7,dark,.45); // the second engine, inside the collar
+  stringers(parts);
+  raceway(35.3,8.8);
   tube(0,30.3,0,4.15,14.7,0xf3f1ec);
   tube(0,45,0,4.15,4.6,chalk,2.82);
   tube(0,49.6,0,2.82,1.25,dark);
   tube(0,50.85,0,2.82,7.6,chalk);
   tube(0,58.45,0,2.82,2.6,0xcfcbc4,1.95);
   tube(0,61.05,0,1.95,.24,dark);
-  for (let i=0;i<4;i++) {
-    const angle=i*Math.PI/2;
-    // Wiring raceways and optical roll markings.
-    part(new THREE.BoxGeometry(.18,39,.13).translate(0,0,4.17).rotateY(angle+.68),steel,0,24.6,0);
-    for (const [y,h,w] of [[4.7,8.3,.58],[23.7,3.1,.44],[40.9,4.1,.74]] as const) {
-      part(new THREE.CylinderGeometry(4.176,4.176,h,10,1,true,angle-w*.5,w),dark,0,y+h*.5,0);
-    }
-  }
-  // Corrugated reinforcement around the stage coupling.
-  for(let i=0;i<80;i++)
-    part(new THREE.BoxGeometry(.086,3.28,.08).translate(0,0,4.155).rotateY(i*Math.PI/40),iron,0,28.54,0);
-  for (const y of [4.7,5.1,13,24.2,26.64,30.3,30.66,40.8,44.83])
-    tube(0,y,0,4.21,.12,steel);
+  wrap(40.9,4.1,.74);
+  for (const y of [30.3,30.66,40.8,44.83]) tube(0,y,0,4.21,.12,steel);
   for(const y of [50.85,56,58.32])tube(0,y,0,2.86,.10,steel);
-  for(const x of [-1.68,1.68])for(const z of [-1.68,1.68]){
-    tube(x,0,z,1.47,1.81,dark,.6);
-    tube(x,1.81,z,.6,.24,steel);
-    for(let j=0;j<5;j++)tube(x,j*.29,z,1.5-j*.139,.065,steel);
-  }
-  return build();
+  return { lower, upper: build() };
 }
 
 function facility() {
@@ -117,16 +120,19 @@ function facility() {
 export const createLaunch: ActFactory = (canvas,tier) => {
   const renderer=makeRenderer(canvas,tier), grade=new Grade(renderer,tier);
   const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(40,1,.5,1800);
-  const rocket=vehicle(), {pad,arms,distance,lamps}=facility();
+  const {lower,upper}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility();
+  const word=lettering("ENDURANCE");
+  word.position.y=16.8; lower.add(word);
+  rocket.add(lower,upper);
   scene.add(rocket,pad,arms,distance,lamps);
   scene.fog=new THREE.Fog(0xd5c6b5,86,310);
-  rocket.material.fog=false;
+  lower.material.fog=word.material.fog=false;
   const key=new THREE.DirectionalLight(0xffe6cb,4.1);
   key.position.set(78,61,-21);
   key.target.position.set(0,30,0);
   const light=new THREE.PointLight(0xff882b,0,54);
   light.position.set(0,-2,1);
-  rocket.add(light);
+  lower.add(light);
   scene.add(key,key.target,new THREE.HemisphereLight(0xcbdfff,0x947358,.62));
   renderer.shadowMap.enabled=key.castShadow=tier.name==="high";
   renderer.shadowMap.type=THREE.PCFShadowMap;
@@ -134,11 +140,11 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   key.shadow.camera.updateProjectionMatrix();
   key.shadow.mapSize.set(1024,1024);
   key.shadow.normalBias=.06;
-  const u={time:{value:0},fire:{value:0},space:{value:0},lift:{value:0},tSmoke:{value:null as THREE.Texture|null}};
+  const u={uOut:{value:0},uUp:{value:new THREE.Vector3(0,1,0)},uSunAt:{value:new THREE.Vector3(.35,.62,.70).normalize()},uHeight:{value:.02},uDrift:{value:0},uBlue:{value:0},time:{value:0},fire:{value:0},space:{value:0},lift:{value:0},tSmoke:{value:null as THREE.Texture|null}};
   const frost={value:1}, heat={value:0}, uGo={value:0};
   // Fuel at minus 180 freezes the damp air onto the tanks; ignition sheds it and blackens the skirt.
   const skin=(m:THREE.MeshStandardMaterial,name:string,body:string)=>weather(m,name,{frost,heat,time:u.time},body);
-  rocket.material=skin(tier.name==="low"?rocket.material:coated(rocket.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
+  lower.material=upper.material=skin(tier.name==="low"?lower.material:coated(lower.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
     float metal=smoothstep(.12,.2,vColor.r)*(1.-smoothstep(.45,.6,vColor.r));
     metalnessFactor=mix(.02,.88,metal); roughnessFactor=mix(.5,.36,metal);
     float ring=atan(vAt.x,vAt.z), streak=fbm(vec2(ring*17.,vAt.y*.22)), fleck=grime(vAt*1.9,face);
@@ -158,7 +164,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     float soot=heat*smoothstep(17.,1.5,vAt.y+streak*9.-3.);
     diffuseColor.rgb*=1.-.86*soot; roughnessFactor=mix(roughnessFactor,.94,soot); metalnessFactor*=1.-soot;
     totalEmissiveRadiance+=blackbody(mix(300.,1650.,heat*smoothstep(1.9,.0,vAt.y)*(.86+.2*fleck)));
-  `) as typeof rocket.material;
+  `) as typeof lower.material;
   const steelwork="float rust=smoothstep(.52,.80,grime(vAt*.42,face)+.2*fbm(vAt.xy*vec2(3.,.35))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.082,.035)*(.6+.8*vn(vAt.xy*9.+vAt.z)),rust*.42); metalnessFactor=mix(.45,.04,rust); roughnessFactor=mix(.48,.92,rust);";
   skin(pad.material,"pad",`if(vWorld.y>=.02||up<=.5){ ${steelwork} }
     else { // the apron: slabs with open joints, puddles left by the water system, a burn around the trench
@@ -175,9 +181,11 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       void main(){dir=position;vec4 c=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=c.xyww;}`,
     fragmentShader:`#define OCT ${tier.name==="low"?3:5}
       ${NOISE}${STARS}
-      uniform float time,space;varying vec3 dir;
+      uniform float time,space,uOut;varying vec3 dir;
+      ${BELOW}
       void main(){
         vec3 d=normalize(dir);
+        if(uOut>.5){ gl_FragColor=vec4(below(d,vec3(.001,.003,.012)+vec3(.72,.85,1.)*.4*star(d,95.)),1.); ${tone} return; }
         float h=max(0.,d.y);
         vec2 q=d.xz/(h+.14);
         float n=fbm(q*vec2(1.3,2.2)+time*.007);
@@ -200,7 +208,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   // Continuous turbulent streams. No sprite recycling in the nozzle region.
   const fireL={value:0}, fireR={value:0};
   const jets = new THREE.Group();
-  rocket.add(jets);
+  lower.add(jets);
   for(const x of [-1.68,1.68]){
     const width=1.72;
     const mesh=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({
@@ -310,6 +318,9 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   flakes.frustumCulled=false; rocket.add(flakes);
   const shed=(flakes.material as THREE.ShaderMaterial).uniforms.uShed!;
 
+  const burn=exhaust(u);
+  burn.fire.position.set(0,-7,1); burn.veil.position.set(0,-9,1); burn.gas.position.set(0,30.2,1.6);
+  lower.add(burn.fire,burn.veil); upper.add(burn.gas);
   const wake=ascent(tier,u);
   scene.add(wake.column,wake.deck); rocket.add(wake.cone);
   // ---------- igniters: showers of sparks across the bells, then debris thrown out by the blast ----------
@@ -335,12 +346,15 @@ export const createLaunch: ActFactory = (canvas,tier) => {
 
   // Wide on the pad; among the engines as they light; back out for the climb; down the side of the
   // stack as the ground drops away; then alongside to the edge of space.
-  const CUTS=[.095,.212,.415,.525];
+  const CUTS=[.062,.118,.212,.415,.525];
   let view=-1;
   const rail=new Rail([
     {p:0,pos:[32,2.4,94],at:[-5,38,0],fov:53},
-    {p:.0949,pos:[26,2.2,90],at:[-4.5,37.5,0],fov:55},
-    {p:.095,pos:[16.5,12.5,23],at:[-.6,10.4,0],fov:37},
+    {p:.0619,pos:[26,2.2,90],at:[-4.5,37.5,0],fov:55},
+    // an arm's length from the frozen skin
+    {p:.062,pos:[-1.2,34.2,13.2],at:[-1.9,35.6,0],fov:40,roll:-.03},
+    {p:.1179,pos:[-.2,36.6,12.4],at:[-2.1,36.4,0],fov:40,roll:.02},
+    {p:.118,pos:[16.5,12.5,23],at:[-.6,10.4,0],fov:37},
     {p:.2119,pos:[12.2,10.4,18.5],at:[-.2,9.4,0],fov:44,roll:.012},
     {p:.212,pos:[19,2.4,86],at:[-4,36,0],fov:57},
     {p:.30,pos:[14,-2,87],at:[-3,34,0],fov:57},
@@ -354,7 +368,10 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   grade.movers=[{body:rocket,r:90}];
   grade.reach=2.6;
   grade.sun=key.position.clone().sub(key.target.position).normalize();
-  let p=0, heard=0;
+  // Seen along the skin from a hand's breadth away, the lacquer would mirror nothing but glare.
+  const gloss=(coat:number,around:number)=>{ const m=lower.material as THREE.MeshPhysicalMaterial; if("clearcoat" in m) m.clearcoat=coat; scene.environmentIntensity=around; };
+  let p=0, heard=0, far=0;
+  const daylight=key.position.clone(), daycolor=key.color.clone();
   return {
     async load(report){
       const smoke = loadSmoke(), crew = loadRanger(tier);
@@ -380,7 +397,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       await grade.warm(scene,cam);
       report(1);
     },
-    setProgress(x){p=x;},
+    setProgress(x){p=liftTime(x);far=Math.max(0,(x-LIFT)/(1-LIFT));},
     resize(w,h){
       renderer.setSize(w,h,false);
       grade.resize(w,h);
@@ -388,6 +405,33 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       cam.updateProjectionMatrix();
     },
     frame(dt,t){
+      const out=far>0, shot=far<STAGING.part?10:far<STAGING.away?11:12;
+      if(out){
+        if(shot!==view){ if(view===10&&shot===11) cue("clunk",1); grade.cut(); view=shot; }
+        u.time.value=t; u.uOut.value=1; u.lift.value=400; u.uDrift.value=far*.05; u.uBlue.value=shot===12?1:.12; u.uHeight.value=shot===12?.026:.018;
+        for(const o of [pad,arms,distance,lamps,steam,burst,lines.mesh,flakes,vents,wake.column,wake.deck,wake.cone,jets]) o.visible=false;
+        rocket.position.set(0,0,0); rocket.rotation.z=0; gloss(.04,.34);
+        onHull(far,t,cam,lower,u.uUp.value);
+        key.position.set(shot===12?-46:38,shot===12?62:66,64); key.color.setRGB(1,.93,.82); key.intensity=shot===12?4.6:4.2;
+        heat.value=.4; frost.value=0;
+        const burning=1-ramp(far,STAGING.part-.03,STAGING.part-.004);
+        burn.uGo.value=burning*(.92+.08*Math.sin(t*37)); burn.fire.visible=burn.veil.visible=burning>.01;
+        burn.uPuff.value=Math.min(1,Math.max(0,(far-STAGING.part)/.16)); burn.gas.visible=shot===11&&burn.uPuff.value>0&&burn.uPuff.value<1;
+        light.intensity=burning*900;
+        cam.updateMatrixWorld();
+        grade.haze(0,cam,nozzle.set(0,-9,0),[9,0]); grade.haze(1,cam,trail.set(0,-27,0),[17,0]);
+        grade.shine(cam,sunAt,0,0);
+        // warm, a little washed, as film exposed for the cloud tops
+        const warm=shot===12?0:1;
+        (grade.u.uGain!.value as THREE.Color).setRGB(1+.05*warm,1-.01*warm,1-.10*warm);
+        grade.u.uExposure!.value=.86+.9*flash(far); grade.u.uBloom!.value=.2;
+        grade.u.uAperture!.value=0; grade.u.uGrain!.value=.012; grade.u.uHalation!.value=.09;
+        grade.render(scene,cam,t);
+        heard=p;
+        return;
+      }
+      if(u.uOut.value){ u.uOut.value=0; gloss(.35,1); lower.position.set(0,0,0); lower.rotation.set(0,0,0); cam.up.set(0,1,0); key.position.copy(daylight); key.color.copy(daycolor); key.intensity=4.1; (grade.u.uGain!.value as THREE.Color).setRGB(1,1,1); }
+      burn.fire.visible=burn.veil.visible=burn.gas.visible=false;
       if(passes(heard,p,.119)) cue("ignite",.7,-.2);
       if(passes(heard,p,.143)) cue("ignite",1,.2);
       if(passes(heard,p,.215)) cue("clunk",.9);
@@ -412,12 +456,12 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       jets.visible=fire>0;
       steam.visible=fire>0 && lift<185;
       // close to the engines each billow covers most of the picture, so fewer are enough
-      steam.count=view===1&&tier.name!=="high"?Math.round(count*.34):count;
+      steam.count=view===2&&tier.name!=="high"?Math.round(count*.34):count;
       pad.visible=distance.visible=lamps.visible=arms.visible=lift<205;
       // The skirt stays black and hot; the frost is gone before the tower clears.
       heat.value=ramp(p,.09,.24)*(1-.55*ramp(p,.7,1));
       frost.value=1-ramp(p,.10,.30);
-      shed.value=window4(p,.07,.13,.24,.36);
+      shed.value=window4(p,.03,.07,.24,.36);
       flakes.visible=shed.value>.01;
       vents.visible=frost.value>.01;
       uGo.value=window4(p,.05,.09,.16,.24);
@@ -425,7 +469,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       lines.mesh.visible=lift<205;
       lines.list.forEach((r,i)=>{ends(i);r.a.copy(from);r.b.copy(plug);r.held=1-ramp(p,.03+i*.012,.04+i*.012);});
       if(lines.mesh.visible) lines.step(dt,wind);
-      const load=fire*(1-.8*ramp(p,.3,.62)), s=shake(t,load*(view===1?1.5:1),.0075);
+      const load=fire*(1-.8*ramp(p,.3,.62)), s=shake(t,load*(view===2?1.5:1),.0075);
       rail.apply(cam,p,s);
       punch(cam,3.2*window4(p,.14,.18,.24,.38),s.roll);
       cam.position.y=Math.max(cam.position.y+lift,1.7);

@@ -15,6 +15,8 @@ import { CUT } from "./separation";
 import type { Tier } from "@/stage/tier";
 
 const TOUCH = .885, LOCK = .965;
+/** Between these marks we look from the Ranger's back at the port ahead. */
+const NEAR = .69, WIDE = .795;
 
 // Dock axis is Z, contact plane at zero, station on -Z, Ranger on +Z.
 const RAIL = new Rail([
@@ -237,6 +239,12 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
       // a tall screen centres the Ranger, a wide one shares the frame with the station
       at.set(v[3]!,v[4]!,v[5]! + 2.5*tall*ramp(p,.66,.85));
       pos.set(v[0]!,v[1]!,v[2]!).sub(at).multiplyScalar(back).add(at);
+      if (p >= NEAR && p < WIDE) {
+        // over the Ranger's own back, down its axis to the ring it must meet
+        const k = (p-NEAR)/(WIDE-NEAR), z = seat.position.z;
+        pos.set(-2.3+.5*k,2.45-.3*k,z+7.4-.8*k+3*tall);
+        at.set(.5-.3*k,-.1,Math.min(z*.35,2)-.6);
+      }
       cam.position.copy(pos);
       cam.lookAt(at);
       // the thud reaches the camera as a tremble that dies with the rebound

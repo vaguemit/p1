@@ -1,18 +1,12 @@
-/**
- * Saturn, on its own first: a thin sunlit crescent with the sun beside it. Then close by under
- * the rings, where the Endurance is a speck crossing the terminator, and last the ship itself,
- * small and turning in an empty sky. The planet never moves. Only the camera does.
- */
+/** Saturn by itself first. Then the ship, a grain of light, crosses beneath
+ * the rings and leaves round the night side. */
 import * as THREE from "three";
-import type { ActFactory } from "@/stage/types";
-import { loadEndurance } from "./endurance";
-import { AXLE, STERN, loadRanger } from "./ranger";
-import { PORT } from "./endurance";
+import { SATURN_LEG, type ActFactory } from "@/stage/types";
 import { R, buildSaturn } from "./saturn";
-import { Grade, NOISE, STARS, clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, loadTexture, makeRenderer, ramp, window4 } from "./kit";
+import { Grade, NOISE, STARS, clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, loadTexture, makeRenderer } from "./kit";
 
 /** Scroll marks of the two cuts. */
-const CLOSE = .40, ALONE = .74;
+const CLOSE = .5 * SATURN_LEG;
 /** The sun stands 17 degrees above the plane of the rings. */
 const SUN = new THREE.Vector3(-Math.cos(.30),Math.sin(.30),0);
 const TONE = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
@@ -20,7 +14,7 @@ const TONE = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\
 export const createSaturn: ActFactory = (canvas,tier) => {
   const renderer = makeRenderer(canvas,tier), grade = new Grade(renderer,tier);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(34,1,.5,6000);
-  const gate = new THREE.Vector2(), look = { value: new THREE.Matrix3() }, dim = { value: 1 };
+  const gate = new THREE.Vector2(), look = { value: new THREE.Matrix3() }, dim = { value: .16 };
   const film = "varying vec2 film; void main(){ film = position.xy; gl_Position = vec4(film, 1., 1.); }";
 
   const sky = new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({
@@ -68,9 +62,8 @@ export const createSaturn: ActFactory = (canvas,tier) => {
   dot.frustumCulled = false;
   dot.renderOrder = 20;
 
-  const ship = new THREE.Group(), key = new THREE.DirectionalLight(0xfff1dc,4.6);
-  scene.add(sky,glass,dot,ship,key);
-  let planet: ReturnType<typeof buildSaturn> | undefined, craft: THREE.Group | undefined, p = 0, pixels = 720, take = -1, narrow = 0;
+  scene.add(sky,glass,dot);
+  let planet: ReturnType<typeof buildSaturn> | undefined, p = 0, pixels = 720, take = -1, narrow = 0;
   const at = new THREE.Vector3();
   const lens = (fov: number) => {
     if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
@@ -79,20 +72,16 @@ export const createSaturn: ActFactory = (canvas,tier) => {
   };
   return {
     async load(report) {
-      const assets = Promise.all([loadLocal("saturn"),loadEndurance(tier),loadRanger(tier),
+      const assets = Promise.all([loadLocal("saturn"),
         ...["saturn-atlas.webp","saturn-bump.webp","bands.png","enceladus.webp"].map(f => loadTexture(`/models/local/${f}`, f !== "saturn-bump.webp").catch(() => null))] as const);
       grade.prepare(scene,cam);
-      const [saturn,station,{ model: ranger },atlas,bump,bands,moon] = await assets;
+      const [saturn,atlas,bump,bands,moon] = await assets;
       if (saturn && atlas && bands) {
         planet = buildSaturn(saturn.model,{ atlas, bump: bump ?? null, bands, moon: moon ?? null },SUN,tier);
         planet.moon.position.set(-150,-96,-430);
         planet.moon.scale.setScalar(4);
         scene.add(planet.root);
       }
-      ranger.position.set(0,-AXLE,PORT+STERN);
-      craft = station;
-      craft.add(ranger);
-      ship.add(craft);
       const around = new THREE.Scene(), ball = (c: number, k: number, x: number, y: number, z: number, r: number) => {
         const m = new THREE.Mesh(new THREE.SphereGeometry(r,24,16),new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k) }));
         m.position.set(x,y,z);
@@ -103,7 +92,6 @@ export const createSaturn: ActFactory = (canvas,tier) => {
       await lightFrom(renderer,scene,around,.02);
       eachMesh(around,(m,mat) => { m.geometry.dispose(); mat.dispose(); });
       scene.environmentIntensity = .5;
-      grade.movers = [{ body: ship, r: 34 }];
       grade.u.uGrain!.value = .010;
       grade.u.uVignette!.value = .30;
       if (planet) planet.root.visible = true;
@@ -120,20 +108,18 @@ export const createSaturn: ActFactory = (canvas,tier) => {
       cam.updateProjectionMatrix();
     },
     frame(_dt,t) {
-      const next = p < CLOSE ? 0 : p < ALONE ? 1 : 2;
+      const next = p < CLOSE ? 0 : p < SATURN_LEG ? 1 : 2;
       if (next !== take) { take = next; grade.cut(); }
-      if (planet) { planet.root.visible = take < 2; planet.update(p*.4+t*.0006,take === 1 ? 1 : 0); }
-      dot.visible = take === 1;
-      ship.visible = take === 2;
+      if (planet) { planet.update(p*.4+t*.0006,take === 1 ? 1 : take === 2 ? .75 : 0); }
+      dot.visible = take !== 0;
       glass.visible = take === 0;
-      dim.value = take === 2 ? .8 : .16;
       if (take === 0) {
         // Saturn alone. We drift along the night side, and the crescent thins.
-        const k = p / CLOSE, a = lerp(1.12,.96,k), rise = lerp(.150,.185,k), far = lerp(9.6,8.2,k)*(1+.12*narrow);
+        const k = p / CLOSE, a = lerp(1.12,.96,k), rise = lerp(.150,.185,k), far = lerp(9.6,8.2,k)*(1+.20*narrow);
         lens(lerp(34,58,narrow));
         cam.position.set(Math.cos(rise)*Math.cos(a),-Math.sin(rise),Math.cos(rise)*Math.sin(a)).multiplyScalar(R*far);
         cam.lookAt(0,0,0);
-        cam.rotateY(lerp(.175,.150,k)+.03*narrow);
+        cam.rotateY(lerp(.175,.150,k)*(1-.8*narrow)); // a tall screen has room for the planet only in the middle
         cam.rotateZ(-.085);
         cam.updateMatrixWorld();
         // the lens keeps the sun in the picture, a little nearer to the planet than it would stand
@@ -141,7 +127,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         flare.go.value = .92+.08*Math.sin(t*1.7);
       } else if (take === 1) {
         // Just beneath the rings, over the line where day ends: the lit sheet slopes across the top, its shadow bands the bottom.
-        const k = (p - CLOSE) / (ALONE - CLOSE);
+        const k = (p - CLOSE) / (SATURN_LEG - CLOSE);
         lens(lerp(23.5,42,narrow));
         const a = lerp(-.03,.10,k), near = lerp(2.22,2.17,k);
         cam.position.set(Math.sin(a)*near,lerp(-.062,-.057,k),Math.cos(a)*near).multiplyScalar(R);
@@ -154,23 +140,22 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         speck.size.value = lerp(.0024,.0040,k)*pixels;
         speck.glow.value = .85+.3*Math.sin(t*2.1)*Math.sin(t*.9);
       } else {
-        // The same speck, close enough to see that it is a wheel, and that it turns.
-        const k = (p - ALONE) / (1 - ALONE);
-        lens(34);
-        cam.position.set(0,0,0);
-        cam.rotation.set(.3,.7,0);
+        // Round onto the night side. The planet is a wall with one lit corner, its rings swing out beneath, and the ship heads away.
+        const k = (p - SATURN_LEG) / (1 - SATURN_LEG), a = lerp(-.36,-.24,k), rise = lerp(.17,.13,k), far = lerp(1.80,1.92,k)*(1+.25*narrow);
+        lens(lerp(40,56,narrow));
+        cam.position.set(Math.sin(a)*Math.cos(rise),Math.sin(rise),Math.cos(a)*Math.cos(rise)).multiplyScalar(R*far);
+        cam.lookAt(0,0,0);
+        cam.rotateY(-lerp(.36,.42,k)*(1-.5*narrow));
+        cam.rotateX(lerp(.02,.05,k));
+        cam.rotateZ(.20);
         cam.updateMatrixWorld();
-        const far = 1300*Math.pow(.40,k);
-        ship.position.set(lerp(.52,.40,k)*gate.x*lerp(1,.5,narrow),lerp(.02,-.02,k)*gate.y,-1).multiplyScalar(far).applyMatrix4(cam.matrixWorld);
-        ship.quaternion.copy(cam.quaternion);
-        ship.rotateY(lerp(.30,.52,k));
-        ship.rotateX(.16);
-        if (craft) craft.rotation.z = -.42*t - 3*p;
-        key.position.set(-.7,.5,.55).applyQuaternion(cam.quaternion);
+        dot.position.set(lerp(.50,.64,k)*gate.x,lerp(-.02,-.13,k)*gate.y,-1).multiplyScalar(45).applyMatrix4(cam.matrixWorld);
+        speck.size.value = lerp(.0052,.0030,k)*pixels;
+        speck.glow.value = .85+.3*Math.sin(t*2.1)*Math.sin(t*.9);
       }
       look.value.setFromMatrix4(cam.matrixWorld);
-      grade.u.uBloom!.value = take === 0 ? .16 : take === 1 ? .06 : .22;
-      grade.u.uFade!.value = Math.max(1-ramp(Math.abs(p-CLOSE),0,.010),1-ramp(Math.abs(p-ALONE),0,.010),.5*window4(p,-1,-1,0,.03));
+      grade.u.uBloom!.value = take === 0 ? .16 : .06;
+      grade.u.uFade!.value = 0;
       grade.render(scene,cam,t);
     },
     dispose() { grade.dispose(); disposeAll(renderer,scene); },
