@@ -153,7 +153,7 @@ export const createIce: ActFactory = (canvas, tier) => {
   scene.add(sun, hemi, burn);
   if (tier.name === "high") {
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     const c = sun.shadow.camera;
