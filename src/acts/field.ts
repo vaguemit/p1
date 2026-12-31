@@ -36,14 +36,16 @@ export const TRACK = /* glsl */ `
     return 10.*smoothstep(0.,30.,d) + 2.8*smoothstep(25.,48.,d) - 2.*smoothstep(52.,70.,d);
   }
 `;
+/** The harvester: the middle of its strip, half the width of its head, and metres into the turn at which the truck clears it. */
+export const REAPER = { x: -3.7, half: 3.38, meet: 12, pace: 1.11 };
 export const FIELD_LIGHT = /* glsl */ `
   ${TRACK}
   uniform float uCross;
   // The master and the reverse angle use different local axes. Measure in soil space.
   float crossing(vec2 q){
-    // The harvester comes towards the truck, so its strip lies beyond it, as wide as its head.
-    if(uDir > 0.) return max(abs(q.x-7.6)-1.9,max(uCross-60.-q.y,q.y-uCross-3.2));
-    return max(abs(q.y-uCross-14.*smoothstep(41.,75.,-q.x)), -q.x-76.);
+    // One machine opens the field along the lane, from the far headland towards the truck. What it has cut is
+    // one straight strip behind it, exactly as wide as its head. Looking back at the truck, it is behind us.
+    return uDir > 0. ? max(abs(q.x + ${-REAPER.x}) - ${(REAPER.half - 1.7).toFixed(2)}, q.y - uCross - 3.2) : 99.;
   }
   float headland(vec2 soil){ return -soil.y-138.+.055*soil.x; }
   // how deep a point stands in the crop, measured from the nearest open ground
@@ -387,7 +389,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
             const x = s * (closed ? (i + 0.5) * ROW : EDGE + 0.14 + i * ROW), d = (x - cx) ** 2 + dz;
             if (d < lo || d > hi || S-z+.055*x > 138.2) continue;
             // Conservative interior of the harvested strip, including root jitter.
-            if (S > 0 && Math.abs(x-7.6)<3.2 && z-S < -122) continue;
+            if (S > 0 && Math.abs(x-REAPER.x) < REAPER.half - .25 && z < cross - 4) continue;
             const w = e[3]! * x + e[7]! * 1.2 + e[11]! * z + e[15]!;
             if (w < -1.6 || Math.abs(e[0]! * x + e[4]! * 1.2 + e[8]! * z + e[12]!) > w * 1.08 + 3.3) continue;
             to[m++] = x;
@@ -493,7 +495,9 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   /** closed: the crop covers the road as well */
   const previous = new THREE.Matrix4();
   let lastS = NaN, lastRear = false, lastClosed = false;
-  const cull = (cam: THREE.Camera, S: number, closed: boolean, rear: boolean) => {
+  let cross = -1e4;
+  const cull = (cam: THREE.Camera, S: number, closed: boolean, rear: boolean, reaper = -1e4) => {
+    cross = reaper;
     VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     // Wind and wake animate on the GPU. A stationary view needs no new instance uploads.
     if (S === lastS && rear === lastRear && closed === lastClosed && previous.equals(VP)) return;
