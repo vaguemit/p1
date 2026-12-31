@@ -19,9 +19,12 @@ export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 // Reserve an arrival before the original 860 vh surface story and its copy.
 export const DESCENT = 160 / (860 + 160);
 export const surfaceTime = (x: number) => Math.max(0,(x-DESCENT)/(1-DESCENT));
-/** The first 270 vh of the launch are the pad and the climb. The cameras on the hull take over after that. */
-export const LIFT = 270 / (270 + 200);
-export const liftTime = (x: number) => Math.min(1, x / LIFT);
+/** The launch: 44 vh to come down out of the sky onto the pad, 270 for the countdown and the climb, 236 on the hull. */
+export const REVEAL = 44 / 550, LIFT = (44 + 270) / 550;
+export const liftTime = (x: number) => Math.min(1, Math.max(0, x - REVEAL) / (LIFT - REVEAL));
+export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT));
+/** On the hull: the engines stop, the empty stage is let go, the second engine lights, and the last shot begins. */
+export const STAGING = { cutoff: .24, part: .30, relight: .47, away: .62 };
 /** The flight, the docking and home take 860 vh. For 80 more the Earth fades and the ship is alone. */
 export const HOMEWARD = 860 / (860 + 80);
 export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
@@ -37,7 +40,7 @@ export const paceAt = (id: ActId, p: number) => id === "home" ? (p > .2 && p < .
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 420 },
   { id: "earth", label: "The Pursuit", vh: 640 },
-  { id: "launch", label: "Liftoff", vh: 470 },
+  { id: "launch", label: "Liftoff", vh: 550 },
   { id: "orbit", label: "Endurance", vh: 940 },
   { id: "saturn", label: "Saturn", vh: 360 },
   { id: "wormhole", label: "The Crossing", vh: 305 },
