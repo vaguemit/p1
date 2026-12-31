@@ -449,7 +449,7 @@ export const createWormhole: ActFactory = (canvas, tier) => {
   const gate = new THREE.Vector2(), progress = { value: 0 }, panorama = { value: null as THREE.Texture | null };
   let ship: ReturnType<typeof passage> | undefined, atlas: THREE.WebGLRenderTarget | undefined, x = 0, take = -1;
   const distant = { value: 0 }, roll = { value: 0 }, arrive = { value: 0 }, lamp = tier.name === "low" ? undefined : new THREE.PointLight(0xffffff,0,20,1.7);
-  const there = new THREE.Vector3(50,92,44), below = new THREE.Vector3(-.5,-.8,.1);
+  const there = new THREE.Vector3(50,92,44), below = new THREE.Vector3(-.5,-.8,.1), wheel = new THREE.Vector3(0,1.1,.2);
   const mouth = backdrop({ gate: { value: gate }, progress, distant, roll, arrive, panorama, touch: { value: new THREE.Vector4(0,0,1,0) } }, 3, throat);
   scene.add(mouth);
   const key = new THREE.DirectionalLight(0xfff4de,3.6), bounce = new THREE.DirectionalLight(0x86b4ff,1.12), sun = new THREE.Vector3();
@@ -503,10 +503,19 @@ export const createWormhole: ActFactory = (canvas, tier) => {
       key.intensity = off < 1 ? 4.6 : p < HULL ? 1.7 : 3.6;
       bounce.intensity = p < HULL ? .3 : lerp(1.12,.7,ramp(k,0,.4));
       // over the Ranger's back the sun stands behind the other shoulder, or its upper side would lie in shade
-      key.position.set(off === 1 && p < HULL ? 64 : -70,off === 1 && p < HULL ? 30 : 55,60);
+      const hull = off === 1 && p < HULL, upright = clamp((1.3-cam.aspect)/.8);
+      // (a wide screen sees the panel overhead as well, so there the light comes in low, across it)
+      key.position.set(hull ? 64 : -70,hull ? lerp(-20,30,upright) : 55,hull ? lerp(30,60,upright) : 60);
       // in the new system the light comes from above, off the same bright disk that lights the planet
       key.position.lerp(there,arrive.value);
       bounce.position.set(.3,-.5,-1).lerp(below,arrive.value);
+      bounce.color.setHex(hull && upright < 1 ? 0xc3ccd8 : 0x86b4ff);
+      if (hull) {
+        // light off the wheel's other modules, so that the panel below is not lost in the dark
+        bounce.position.lerp(wheel,1-upright);
+        bounce.intensity = lerp(1.15,.3,upright);
+        key.intensity = lerp(1.5,1.7,upright);
+      }
       sun.copy(key.position).normalize();
       grade.u.uStreak!.value = .077*ramp(p,.68,.76)*(1-ramp(p,.77,.87));
       grade.u.uExposure!.value = 1+.19*ramp(p,.7,.8)*(1-ramp(p,.8,.95));
