@@ -1,6 +1,7 @@
 /** The ring station, on its own light transparent canvas in front of the black hole. */
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
+import { spin } from "./spin";
 import { clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, ramp, retire, rng, warmUp, window4 } from "./kit";
 
 /** Scroll marks of the fall: leaves its orbit, crosses the edge of the shadow, is gone. */
@@ -125,7 +126,7 @@ export const createStation: ActFactory = (canvas, tier) => {
       tide.scale.set(pull, 1 / Math.sqrt(pull), 1 / Math.sqrt(pull));
       untwist.rotation.z = -angle;
       craft.rotation.set(.26 + .75 * d, -.42 + .94 * arc - 1.1 * d, .28 - .55 * arc - 1.6 * d * d);
-      if (ring) ring.rotation.z = t * .11 + p * 1.25;
+      if (ring) ring.rotation.z = spin();
       // Light climbing out of the well reddens and fades: a silhouette, then nothing.
       const sink = ramp(d, .62, 1);
       disk.color.copy(warm).lerp(red, sink);
