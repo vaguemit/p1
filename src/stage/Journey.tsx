@@ -8,7 +8,7 @@ import { person, projects, skills } from "@/content/resume";
 import { prepareFiles } from "@/acts/files";
 import { BEATS, Contact } from "./beats";
 import { Reins } from "./reins";
-import { ACTS, ROOM_POINTS, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
+import { ACTS, ROOM_POINTS, paceAt, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
 import { forgetAttempts, lastAttempt, saveAttempt } from "./attempt";
@@ -333,7 +333,7 @@ export function Journey() {
       } else if (want === actRef.current) {
         const d = raw - progress.current;
         if (Math.abs(d) > .002) heading = d;
-        progress.current = freeze ? raw : rein.follow(progress.current, raw, len, tall, dt);
+        progress.current = freeze ? raw : rein.follow(progress.current, raw, len, tall, dt, paceAt(want, progress.current));
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
