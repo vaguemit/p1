@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { docking } from "./docking";
 import { DRIVE, HULL, loadEndurance, passage } from "./endurance";
 import { engines } from "./plume";
-import { spin } from "./spin";
+import { quicken, spin } from "./spin";
 import { loadRanger } from "./ranger";
 import { AHEAD, CUT, FREE, separation } from "./separation";
 import { ARRIVED, DISTANT, HOMEWARD, orbitTime, type ActFactory } from "@/stage/types";
@@ -39,7 +39,7 @@ const LEGS = [0,.31,.432,.55,.838,.92,1];
 // The ocean highlights, grazing atmospheric path and cloud sheet all use the same surface normal.
 const horizon = /* glsl */ `
   uniform mat3 look;
-  uniform vec3 sun; uniform float away, glare, gone;
+  uniform vec3 sun; uniform float away, glare;
   vec3 night(vec3 d) {
     float s = max(dot(d,sun),0.);
     return vec3(.0012,.0019,.0035) + vec3(.79,.9,1.)*(.55*star(d,58.) + .30*star(d.zxy,121.))*(1.-.9*glare)
@@ -50,28 +50,29 @@ const horizon = /* glsl */ `
     vec3 center = vec3(0.,-away,0.);
     float along = dot(center,dir);
     float hit = 1. - dot(center,center) + along*along;
-    if (along < 0. || gone > .999) return night(dir);
+    if (along < 0.) return night(dir);
     float below = smoothstep(0.,.30,along); // the glow thins out before the line of sight leaves the air
     vec3 n = dir*(along-sqrt(max(0.,hit))) - center;
     float day = smoothstep(-.12,.78,dot(n,sun));
     vec3 blue = vec3(.062,.34,.89);
+    float whole = step(1.2,away); // the globe seen entire has room for whole weather systems
     float haze = exp(-abs(hit)*72.);
     vec3 air = blue*(haze*1.5 + .12*exp(-abs(hit)*15.));
-    if (hit < -.004) return night(dir) + air*(.1+day)*below*(1.+1.4*step(1.2,away))*(1.-gone);
-    float whole = step(1.2,away); // the globe seen entire has room for whole weather systems
-    vec2 st = n.xz * mix(9.,15.,whole) + vec2(3.,progress*2.2);
+    if (hit < -.004) return night(dir) + air*(mix(.1,.035,whole)+day)*below*(1.+1.4*whole);
+    vec2 st = n.xz * mix(9.,10.5,whole) + vec2(3.,progress*2.2);
     float weather = fbm(st);
     vec2 warp = st + vec2(weather,fbm(st+13.))*.64;
-    float cloud = fbm(warp*4.4) + mix(.29,.20,whole)*fbm(warp*36.) + weather*.28;
+    float near = smoothstep(7.,2.6,away); // from far off the finest cloud is smaller than a pixel
+    float cloud = fbm(warp*4.4) + mix(.29,.20,whole)*mix(.48,fbm(warp*36.),near) + weather*.28;
     float cover = smoothstep(.65+.03*whole,.95+.15*whole,cloud);
-    float coast = whole*smoothstep(.50,.60,fbm(n.xz*4.6+vec2(7.3,2.1)));
+    float coast = whole*smoothstep(.535,.575,fbm(n.xz*3.4+vec2(11.7,6.4)) + .10*(fbm(n.xz*31.)-.5));
     float spec = pow(max(0.,dot(reflect(dir,n),sun)),42.);
     vec3 sea = vec3(.009,.068,.155) + vec3(.58,.7,.83)*spec;
     sea = mix(sea,mix(vec3(.10,.115,.075),vec3(.29,.225,.15),fbm(st*2.6)),coast*.85);
     vec3 surface = mix(sea,vec3(.73,.8,.86)*cloud,cover);
     surface = mix(surface,blue*.82,exp(-max(hit,0.)*5.));
     surface *= .019+1.42*day;
-    return mix(night(dir),surface,smoothstep(-.003,.003,hit)*(1.-gone)) + air*(.1+day)*(1.+.9*whole)*(1.-gone);
+    return mix(night(dir),surface,smoothstep(-.003,.003+.004*away*whole,hit)) + air*(mix(.1,.035,whole)+day)*(1.+.9*whole);
   }
 `;
 
@@ -300,9 +301,9 @@ export const createOrbit: ActFactory = (canvas, tier) => {
   let drive: ReturnType<typeof engines> | undefined, shot = 0;
   let p = 0, alone = 0, pixels = 720, beat = false, take = -1, narrow = 0;
   const movers: { body: THREE.Object3D; r: number }[][] = [[],[],[],[]];
-  const sun = { value: SUN }, away = { value: 1.085 }, glare = { value: 0 }, gone = { value: 0 }, eye = new THREE.Vector3(), aim = new THREE.Vector3();
+  const sun = { value: SUN }, away = { value: 1.085 }, glare = { value: 0 }, eye = new THREE.Vector3(), aim = new THREE.Vector3();
   const right = new THREE.Vector3(), over = new THREE.Vector3(), ahead = new THREE.Vector3(), limb = new THREE.Vector3(), turned = new THREE.Matrix4();
-  scene.add(backdrop({ gate: { value: gate }, progress, look, sun, away, glare, gone }, tier.name === "high" ? 6 : tier.name === "mid" ? 4 : 3, horizon));
+  scene.add(backdrop({ gate: { value: gate }, progress, look, sun, away, glare }, tier.name === "high" ? 6 : tier.name === "mid" ? 4 : 3, horizon));
   const zoom = (fov: number) => {
     if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const half = Math.tan(THREE.MathUtils.degToRad(fov/2));
@@ -370,12 +371,13 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       let range = dock.update(q,cam,t,pixels);
       uT.value = t;
       if (leg === 3 && dock.shot(q) !== shot) { shot = dock.shot(q); grade.cut(); }
-      // The main engines light while the whole wheel is in view, push it away from home, and go out in the dark.
-      const push = leg === 4 ? ramp(k,.42,.62) : leg === 5 ? 1-ramp(alone,.10,.16) : 0;
-      drive?.set(push, leg === 4 ? ramp(k,.36,.62) : Math.max(push,.8*(1-ramp(alone,.10,.5))*(leg === 5 ? 1 : 0)));
+      // The last shot runs on past the docking's clock. In screen heights of scroll, from 0 to 1.
+      const leave = leg === 5 ? (k*(1-LEGS[5]!)*860 + alone*125) / ((1-LEGS[5]!)*860 + 125) : 0;
+      // The main engines light while the whole wheel is in view, and drive it away from home until home is small.
+      const push = leg === 4 ? ramp(k,.42,.62) : leg === 5 ? 1-ramp(leave,.80,.88) : 0;
+      drive?.set(push, leg === 4 ? ramp(k,.36,.62) : Math.max(push,.8*(1-ramp(leave,.80,1))*(leg === 5 ? 1 : 0)));
       sun.value = leg === 2 ? AHEAD_SUN : leg === 4 ? SHOULDER : SUN;
       glare.value = leg === 2 ? 1 : 0;
-      gone.value = ramp(alone,.02,.55);
       away.value = 1.085;
       if (centre) middle.position.copy(centre); else middle.position.set(0,0,leg === 2 ? 27 : leg === 4 ? -8 : 1);
       if (leg === 2) {
@@ -395,19 +397,24 @@ export const createOrbit: ActFactory = (canvas, tier) => {
         cam.rotateZ(.2);
         range = 0;
       } else if (leg === 5) {
-        // Home fills the left of the picture and the ship is already small beside it.
-        away.value = lerp(1.50,1.62,k);
-        const off = Math.asin(1/away.value) - lerp(.17,.13,k)*lerp(1,-.08,narrow), c = Math.cos(off), z = Math.sin(off);
-        eye.set(.42,0,.91).normalize();
+        // Home fills the left of the picture and the ship is small beside it, its exhaust towards the Earth. Then it flies:
+        // we keep up with it, it draws nearer, still turning, and home shrinks behind it to a bright marble.
+        const s = leave*leave*(3-2*leave);
+        quicken(3.2);
+        away.value = 1.5*Math.pow(11,s);
+        const off = lerp(Math.asin(1/away.value) - .17*lerp(1,-.08,narrow), lerp(.29,.115,narrow), ramp(leave,.05,.72)), c = Math.cos(off), z = Math.sin(off);
+        eye.set(.42,0,-.91).normalize();
         ahead.set(0,-c,0).addScaledVector(eye,z);
         right.set(0,z,0).addScaledVector(eye,c);
         over.crossVectors(right,ahead);
         limb.copy(eye).addScaledVector(over,.36).normalize();
         sun.value = limb;
         cam.quaternion.setFromRotationMatrix(turned.makeBasis(right,over,ahead.negate()));
-        // Then home goes dark, and only the small turning wheel is left among the stars.
-        const far = (lerp(620,1180,k)+90*alone)*lerp(1,1.4,narrow);
-        cam.position.set(-.52*gate.x*lerp(1,1.12,narrow),-.02*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
+        cam.rotateX(lerp(0,lerp(.055,.10,narrow),ramp(leave,.15,.9)));
+        // It comes up past us to its nearest, then goes on ahead into the dark.
+        const far = Math.exp(lerp(lerp(Math.log(640),Math.log(205),ramp(leave,0,.60)),Math.log(560),ramp(leave,.62,1)))*lerp(1,1.35,narrow);
+        const across = lerp(lerp(.52,.30,ramp(leave,0,.55)),.44,ramp(leave,.62,1))*lerp(1,.75,narrow), high = lerp(.02,.16,ramp(leave,.1,.7));
+        cam.position.set(-across*gate.x,-high*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
         range = 0;
       }
       cam.updateMatrixWorld();
@@ -415,7 +422,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       look.value.setFromMatrix4(cam.matrixWorld);
       (leg === 5 ? key.position.set(-.35,.45,.82).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).applyAxisAngle(zed,leg === 3 && dock.riding(q) ? spin() : 0).multiplyScalar(90).add(middle.position);
       bounce.position.copy(middle.position).add(up);
-      bounce.intensity = leg >= 4 ? .5*(1-.8*gone.value) : 1.7;
+      bounce.intensity = leg >= 4 ? .5*(1-.8*leave) : 1.7;
       middle.updateMatrixWorld();
       grade.u.uFade!.value = 0;
       // the lens settles on the seal as the craft meet

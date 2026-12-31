@@ -26,7 +26,7 @@ export const liftTime = (x: number) => Math.min(1, Math.max(0, x - REVEAL) / (LI
 export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT));
 /** On the hull: the engines stop, the empty stage is let go, the second engine lights, and the last shot begins. */
 export const STAGING = { cutoff: .24, part: .30, relight: .47, away: .62 };
-/** The flight, the docking and home take 860 vh. For 125 more the Earth fades and the ship is alone. */
+/** The flight, the docking and home take 860 vh. For 125 more the ship flies on and the Earth shrinks behind it. */
 export const HOMEWARD = 860 / (860 + 125);
 export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
 /** Saturn alone, then the crossing under the rings, take 260 vh. The night side follows. */
