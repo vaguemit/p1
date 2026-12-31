@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { person, projects, skills } from "@/content/resume";
 import { prepareFiles } from "@/acts/files";
 import { BEATS, Contact } from "./beats";
+import { Reins } from "./reins";
 import { ACTS, ROOM_POINTS, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
@@ -57,7 +58,7 @@ const PASSAGE: Partial<Record<string, readonly [air: string, melt: number, zoom:
 };
 // The corridor and bedroom share geometry and one continuous camera path.
 const chapters = ACTS.flatMap<{ id: ActId; label: string; start: number; end: number }>(({ id, label }) => id === "tesseract"
-  ? [{ id, label: "Tesseract", start: 0, end: 0.42 }, { id, label: "The room", start: 0.42, end: 1 }]
+  ? [{ id, label: "The Tesseract", start: 0, end: 0.42 }, { id, label: "Home", start: 0.42, end: 1 }]
   : [{ id, label, start: 0, end: 1 }]);
 const sm = (x: number, a: number, b: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -99,6 +100,7 @@ export function Journey() {
   const actRef = useRef<ActId | null>(null);
   const score = useRef<Score | null>(null);
   const scale = useRef(1);
+  const reins = useRef<Reins | null>(null);
   const [debug, setDebug] = useState(false);
   const stats = useRef<HTMLOutputElement>(null);
   const scrub = useRef<HTMLInputElement>(null);
@@ -111,6 +113,7 @@ export function Journey() {
   }, []);
   const goTo = useCallback((id: ActId, at = 0.002, smooth = false) => {
     const s = span(ACTS.findIndex((a) => a.id === id));
+    reins.current?.free();
     scrollTo({ top: s.from + s.len * at, behavior: (smooth ? "smooth" : "instant") as ScrollBehavior });
   }, [span]);
 
@@ -183,6 +186,7 @@ export function Journey() {
   // main clock
   useEffect(() => {
     if (mode !== "live") return;
+    const rein = reins.current = new Reins();
     let raf = 0, last = performance.now(), cover = 1, swapping = false, t = 0;
     // Measure successive windows so late, expensive shots can also adapt.
     let acc = 0, frames = 0, slow = 0, fast = 0, recoverAfter = 6;
@@ -293,10 +297,16 @@ export function Journey() {
         }
       }
       last = now;
+      const seat = ACTS.findIndex((a) => a.id === actRef.current), tall = document.documentElement.clientHeight || innerHeight;
+      let y = scrollY;
+      if (seat >= 0) {
+        const s = span(seat), kept = rein.hold(y, s.from + progress.current * s.len, { ...s, first: seat === 0, last: seat === ACTS.length - 1 }, tall, ready.current && cover < .5 && !swapping);
+        if (Math.abs(kept - y) >= 1) scrollTo({ top: (y = kept), behavior: "instant" });
+      }
       let i = ACTS.length - 1;
-      while (i > 0 && scrollY < span(i).from) i--;
+      while (i > 0 && y < span(i).from) i--;
       const { from, len } = span(i);
-      const raw = Math.min(1, Math.max(0, (scrollY - from) / len));
+      const raw = Math.min(1, Math.max(0, (y - from) / len));
       const want = ACTS[i]!.id;
       anchor = want;
       anchorProgress = raw;
@@ -323,7 +333,7 @@ export function Journey() {
       } else if (want === actRef.current) {
         const d = raw - progress.current;
         if (Math.abs(d) > .002) heading = d;
-        progress.current += freeze ? d : d * (1 - Math.exp(-dt * 4.2));
+        progress.current = freeze ? raw : rein.follow(progress.current, raw, len, tall, dt);
         if (ready.current) {
           even = ms < 20 ? even + 1 : 0;
           unseen += ms;
@@ -410,6 +420,8 @@ export function Journey() {
       cancelAnimationFrame(raf);
       document.removeEventListener("visibilitychange", resetClock);
       removeEventListener("resize", reframe);
+      rein.dispose();
+      reins.current = null;
       prepareFiles([]);
     };
   }, [mode, span, goTo]);
