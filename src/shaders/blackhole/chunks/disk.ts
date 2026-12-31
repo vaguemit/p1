@@ -40,25 +40,36 @@ export const DISK_CHUNK = `
 
           if((abs(sampleP.y) < diskHeight || crossedEquator) && sampleR > diskInner && sampleR < diskOuter) {
 
+              float samplesDiskHeight = sampleR * effectiveScaleHeight;
+              float heightFalloff = exp(-abs(sampleP.y) / max(0.001, samplesDiskHeight * ${PHYSICS_CONSTANTS.accretion.densityFalloff.toFixed(2)}));
+              float radialFalloff = smoothstep(diskOuter, diskInner, sampleR);
+              // Fade to alpha=0 at outer edge
+              float edgeFade = smoothstep(diskOuter, diskOuter * 0.88, sampleR);
+              // Gas right in front of the camera thins out, so falling in never becomes a blank wall
+              float clearing = smoothstep(0.0, 0.4 * length(ro), distance(sampleP, ro));
+              float envelope = heightFalloff * radialFalloff * edgeFade * clearing;
+              if (envelope < 0.002) return; // too thin to see: spend nothing on its texture
+
               float sqrt_M_phase = sqrt(M);
               float signSpinPhase = sign(u_spin + 1e-8);
               float OmegaPhase = (signSpinPhase * sqrt_M_phase) / (sampleR * sqrt(sampleR) + a * sqrt_M_phase);
               float rotAngle = OmegaPhase * u_time * ${PHYSICS_CONSTANTS.accretion.timeScale.toFixed(2)} * 10.0;
               mat2 rotPhase = mat2(cos(rotAngle), -sin(rotAngle), sin(rotAngle), cos(rotAngle));
               
-              vec3 noiseP = sampleP;
-              noiseP.xz *= rotPhase;
-              noiseP *= ${PHYSICS_CONSTANTS.accretion.turbulenceScale.toFixed(2)};
+              // Gas drawn out along its orbit: long round the disk, fine across it. Going round a circle in
+              // noise space instead of using the angle itself leaves no seam.
+              vec2 around = normalize(sampleP.xz) * rotPhase;
+              float across = log(sampleR / diskInner);
+              float lift = sampleP.y / max(0.001, samplesDiskHeight);
+              vec3 flow = vec3(around * ${PHYSICS_CONSTANTS.accretion.streakLength.toFixed(2)}, across * ${PHYSICS_CONSTANTS.accretion.streakFineness.toFixed(2)} + lift * 1.6);
+              float broad = noise(flow);
+              flow.z += broad * 2.4; // the broad streams bend the fine ones, which is what tears them
+              float fine = noise(flow * vec3(2.7, 2.7, 2.3) + 17.0);
+              float wisps = noise(flow * vec3(7.1, 7.1, 4.9) + 41.0);
+              float streak = broad * 0.45 + fine * 0.35 + wisps * 0.20;
+              float turbulence = 0.06 + 0.66 * smoothstep(0.26, 0.74, streak);
 
-              float turbulence = noise(noiseP) * 0.5 + noise(noiseP * ${PHYSICS_CONSTANTS.accretion.turbulenceDetail.toFixed(1)}) * 0.25;
-
-              float samplesDiskHeight = sampleR * effectiveScaleHeight;
-              float heightFalloff = exp(-abs(sampleP.y) / max(0.001, samplesDiskHeight * ${PHYSICS_CONSTANTS.accretion.densityFalloff.toFixed(2)}));
-              float radialFalloff = smoothstep(diskOuter, diskInner, sampleR);
-              // Fade to alpha=0 at outer edge
-              float edgeFade = smoothstep(diskOuter, diskOuter * 0.88, sampleR);
-
-              float baseDensity = turbulence * heightFalloff * radialFalloff * edgeFade;
+              float baseDensity = turbulence * envelope;
 
               if (baseDensity > 0.001) {
                   float r2 = sampleR * sampleR;
@@ -88,14 +99,13 @@ export const DISK_CHUNK = `
                   float radialTempGradient = pow(isco_r, 0.75) * pow(nt_factor, 0.25);
                   float temperature = u_disk_temp * radialTempGradient * delta;
 
-                  // PRD §2.2: Gargantua temperature colour gradient
-                  // inner → outer: #FFFFFF → #FFF5E0 → #FFD580 → #FF9500 → #FF6B1A → #8B1A00
+                  // Colour by distance, in linear light: white heat, cream, pale gold, tan, then brown smoke
                   float radialT = clamp((sampleR - diskInner) / max(1e-4, diskOuter - diskInner), 0.0, 1.0);
-                  vec3 c0 = vec3(1.000, 0.961, 0.878); // white-hot
-                  vec3 c1 = vec3(1.000, 0.835, 0.502); // amber
-                  vec3 c2 = vec3(1.000, 0.584, 0.000); // gold-orange
-                  vec3 c3 = vec3(1.000, 0.420, 0.102); // orange
-                  vec3 c4 = vec3(0.545, 0.102, 0.000); // deep rust
+                  vec3 c0 = vec3(1.000, 0.860, 0.660); // white heat
+                  vec3 c1 = vec3(1.000, 0.740, 0.440); // cream
+                  vec3 c2 = vec3(1.000, 0.600, 0.250); // pale gold
+                  vec3 c3 = vec3(0.800, 0.410, 0.150); // tan
+                  vec3 c4 = vec3(0.300, 0.140, 0.060); // brown smoke
 
                   vec3 gargantua;
                   if      (radialT < 0.25) gargantua = mix(c0, c1, radialT * 4.0);
@@ -105,7 +115,14 @@ export const DISK_CHUNK = `
 
                   // Blend physical blackbody with cinematic Gargantua palette
                   vec3 bbColor = blackbody(temperature);
-                  vec3 diskColor = mix(bbColor, gargantua * max(0.001, length(bbColor)), 0.6) * beaming;
+                  vec3 diskColor = mix(bbColor, gargantua * max(0.001, length(bbColor)), 0.85) * beaming;
+
+                  // Dust between the streams still blocks light but gives little, more so further out
+                  float dust = smoothstep(0.34, 0.60, fine * 0.6 + wisps * 0.4);
+                  diskColor *= mix(1.0, mix(0.07, 1.35, dust), smoothstep(0.02, 0.30, radialT) * 0.9);
+
+                  // The inner edge outshines everything: far past white, so the glow has something to spread
+                  diskColor *= 0.85 + 5.5 * exp(-1.1 * max(0.0, sampleR / diskInner - 1.0));
 
                   float density = baseDensity * u_disk_density * 0.12 * dt;
 

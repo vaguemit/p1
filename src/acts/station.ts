@@ -55,8 +55,8 @@ export const createStation: ActFactory = (canvas, tier) => {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(32, 1, 1, 18000);
   // the disk is the only light out here: warm from the hole's side, almost nothing from ours
-  const disk = new THREE.DirectionalLight(0xffe2c2, 3.1);
-  const low = new THREE.DirectionalLight(0xff7a3a, 0.5);
+  const disk = new THREE.DirectionalLight(0xfff0dc, 3.1);
+  const low = new THREE.DirectionalLight(0xd9a468, 0.45);
   const stars = new THREE.DirectionalLight(0x8fa6cf, 0.34);
   low.position.set(0.4, -1, -0.6);
   stars.position.set(-0.5, 0.6, 1);
@@ -106,7 +106,7 @@ export const createStation: ActFactory = (canvas, tier) => {
   scene.add(debris);
   const mote = new THREE.Vector3(), here = new THREE.Vector3(), centre = new THREE.Vector3(), ahead = new THREE.Vector3(), axis = new THREE.Vector3();
   const held = new THREE.Quaternion(), swing = new THREE.Quaternion(), facing = new THREE.Quaternion(), pose = new THREE.Euler(0, 0, 0, "YXZ");
-  const warm = new THREE.Color(0xffe2c2), red = new THREE.Color(0xc02a08);
+  const warm = new THREE.Color(0xfff0dc), red = new THREE.Color(0xc02a08);
   let p = 0, was = 0;
   // Only the part of the screen the craft are in is drawn and laid over the hole. The rest would be clear glass,
   // but would still cost a clear, a resolve and a blend for every pixel.
@@ -149,7 +149,7 @@ export const createStation: ActFactory = (canvas, tier) => {
       // tiny environment: a glowing band where the disk is, black elsewhere
       const s = new THREE.Scene();
       s.background = new THREE.Color(0x020306);
-      const band = new THREE.Mesh(new THREE.TorusGeometry(10, 1.1, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 4.6, 1.9) }));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(10, 1.1, 8, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 6.7, 4.3) }));
       band.rotation.x = Math.PI / 2 + 0.1;
       band.position.z = -6;
       s.add(band);

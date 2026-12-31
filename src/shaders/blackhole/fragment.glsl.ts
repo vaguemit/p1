@@ -107,7 +107,8 @@ void main() {
     // Blue noise dithering
     vec2 noiseUV = gl_FragCoord.xy / 256.0;
     float bNoise = texture(u_blueNoiseTex, noiseUV).r;
-    float dt_init = MIN_STEP;
+    // Every ray starts a different part of a step in, or the steps line up as ripples across the gas
+    float dt_init = clamp((length(ro) - rh) * 0.05, MIN_STEP, 1.0);
     p += v * bNoise * dt_init;
 
     int photonCrossings = 0;
@@ -254,7 +255,10 @@ void main() {
           float ringBrightness = exp(-float(photonCrossings) * 1.0) * 1.2;
           higherOrderRing = exp(-distToPhotonRing * ringSharpness) * ringBrightness * u_lensing_strength;
         }
-        photonColor = vec3(1.0) * (directRing + higherOrderRing);
+        // Only light circling the hole makes the ring. With few steps, light still falling in stops here too
+        // and used to fill the shadow with a white spot.
+        float circling = smoothstep(0.45, 0.10, abs(dot(normalize(p), v)));
+        photonColor = vec3(1.0, 0.92, 0.80) * (directRing + higherOrderRing) * circling;
     }
 #endif
 
