@@ -554,10 +554,16 @@ ${NOISE}
         vec3 c = d.y > 0. ? skyCol(d) : mix(horizonTint(d) * .6, vec3(.05,.07,.075), min(1., -d.y * 3.)); gl_FragColor = vec4(c * 1.25, 1.); }`,
     }));
     envScene.add(envDome);
-    grade.preparePost(cam);
     mapNoise(skyScene);
     mapNoise(scene);
+    // The number of cutting planes is part of every shader. Set it before the first one is built, or the
+    // whole effects stack is built twice, the second time while the visitor waits.
+    planes(open);
+    grade.preparePost(cam);
     grade.compileHDR(skyScene, ortho);
+    // the sea and the sky are the slow ones, and need nothing that is still downloading
+    grade.compileHDR(scene, cam);
+    planes([]); // the shaders that filter the light are shared with the other chapters
     const [[{ model: a, legs }, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene), readyNoise(renderer)]);
     envDome.geometry.dispose();
     retire(renderer, envDome.material as THREE.Material);

@@ -22,6 +22,9 @@ export async function loadRanger(tier: Tier, wear?: { name: string; uniforms: Re
   const asset = await loadLocal("ranger");
   if (!asset) throw new Error("Ranger model unavailable");
   const { model } = asset, legs = model.getObjectByName("ranger_legs"), done = new Set<THREE.Material>();
+  const plain = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  plain.colorSpace = THREE.SRGBColorSpace;
+  plain.needsUpdate = true;
   if (legs) legs.visible = !!wear; // drawn up in flight
   eachMesh(model, (_, mat) => {
     if (done.has(mat)) return;
@@ -30,6 +33,9 @@ export async function loadRanger(tier: Tier, wear?: { name: string; uniforms: Re
     if (mat.name === "glass") mat.envMapIntensity = 1.6;
     if (mat.name === "black" || mat.name === "wing") mat.color.multiplyScalar(1.5); // carbon tiles, not a hole in the picture
     if (!PAINTED.test(mat.name)) return;
+    // The bare panels get a plain white picture. It changes nothing to look at, and lets them share the hull's shader:
+    // a large one, slow to build on a phone.
+    if (!mat.map) mat.map = plain;
     if (wear) weather(mat, wear.name, wear.uniforms, wear.body);
     else weather(mat, tier.name === "high" ? "ranger-skin" : "ranger-light", {}, tier.name !== "high" ? `
       float tone = vn(vAt.xz * 1.7 + vAt.y); diffuseColor.rgb *= .82 + .24 * tone; roughnessFactor = clamp(roughnessFactor + .2 * tone - .1, .16, 1.);` : `
