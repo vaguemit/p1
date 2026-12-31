@@ -20,8 +20,8 @@ export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 // cloud, and 230 from the cloud to standing in the water.
 export const DESCENT = 400 / (860 + 400), ENTRY = 170 / 400;
 export const surfaceTime = (x: number) => Math.max(0,(x-DESCENT)/(1-DESCENT));
-/** The launch: 44 vh to come down out of the sky onto the pad, 270 for the countdown and the climb, 236 on the hull. */
-export const REVEAL = 44 / 550, LIFT = (44 + 270) / 550;
+/** The launch: 110 vh to come down out of the sky, past the opening doors and into the bunker, 270 for the countdown and the climb, 236 on the hull. */
+export const REVEAL = 110 / 616, LIFT = (110 + 270) / 616;
 export const liftTime = (x: number) => Math.min(1, Math.max(0, x - REVEAL) / (LIFT - REVEAL));
 export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT));
 /** On the hull: the engines stop, the empty stage is let go, the second engine lights, and the last shot begins. */
@@ -47,7 +47,7 @@ export const paceAt = (id: ActId, p: number) => id === "home" ? (homeTime(p) > .
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 500 },
   { id: "earth", label: "The Pursuit", vh: 640 },
-  { id: "launch", label: "Liftoff", vh: 550 },
+  { id: "launch", label: "Liftoff", vh: 616 },
   { id: "orbit", label: "Endurance", vh: 985 },
   { id: "saturn", label: "Saturn", vh: 360 },
   { id: "wormhole", label: "The Crossing", vh: 485 },
