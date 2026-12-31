@@ -16,16 +16,29 @@ export interface Act {
 
 export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
 
+// Reserve an arrival before the original 860 vh surface story and its copy.
+export const DESCENT = 160 / (860 + 160);
+export const surfaceTime = (x: number) => Math.max(0,(x-DESCENT)/(1-DESCENT));
+/** The first 270 vh of the launch are the pad and the climb. The cameras on the hull take over after that. */
+export const LIFT = 270 / (270 + 200);
+export const liftTime = (x: number) => Math.min(1, x / LIFT);
+/** The flight, the docking and home take 860 vh. For 80 more the Earth fades and the ship is alone. */
+export const HOMEWARD = 860 / (860 + 80);
+export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
+/** Saturn alone, then the crossing under the rings, take 260 vh. The night side follows. */
+export const SATURN_LEG = 260 / (260 + 100);
+/** The wormhole is first a flaw among the stars, far off, for 90 vh. */
+export const DISTANT = 90 / (215 + 90);
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
-  { id: "home", label: "The farm", vh: 145 },
-  { id: "earth", label: "The chase", vh: 640 },
-  { id: "launch", label: "Liftoff", vh: 270 },
-  { id: "orbit", label: "Docking", vh: 620 },
-  { id: "saturn", label: "Saturn", vh: 340 },
-  { id: "wormhole", label: "Wormhole", vh: 165 },
-  { id: "water", label: "Ocean world", vh: 860 },
-  { id: "ice", label: "Ice world", vh: 440 },
-  { id: "blackhole", label: "Black hole", vh: 340 },
+  { id: "home", label: "Homestead", vh: 145 },
+  { id: "earth", label: "The Pursuit", vh: 640 },
+  { id: "launch", label: "Liftoff", vh: 470 },
+  { id: "orbit", label: "Endurance", vh: 940 },
+  { id: "saturn", label: "Saturn", vh: 360 },
+  { id: "wormhole", label: "The Crossing", vh: 305 },
+  { id: "water", label: "Miller’s Planet", vh: 1020 },
+  { id: "ice", label: "Mann’s Planet", vh: 440 },
+  { id: "blackhole", label: "Gargantua", vh: 340 },
   { id: "tesseract", label: "Tesseract", vh: 700 },
 ];
 
