@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { codeforces, education, experience, person, projects, skills, type Project } from "@/content/resume";
-import type { ActId } from "./types";
+import { chaseScroll, type ActId } from "./types";
 
 export type Beat = {
   act: ActId;
@@ -31,17 +31,20 @@ export const Contact = () => (
   </p>
 );
 
+/** Places on the chase's own clock. */
+const chase = (...at: Beat["t"]) => at.map(chaseScroll) as Beat["t"];
+
 export const BEATS: Beat[] = [
   {
     act: "home", t: [-1, -0.5, 0.084, 0.168], side: "center",
     body: (<><h1>{person.name}</h1><p className="lead">{person.title}</p></>),
   },
   {
-    act: "earth", t: [0.262, 0.285, 0.345, 0.37], side: "left",
+    act: "earth", t: chase(0.262, 0.285, 0.345, 0.37), side: "left",
     body: (<><p className="lead">{person.summary}</p></>),
   },
   {
-    act: "earth", t: [0.385, 0.41, 0.462, 0.486], side: "right",
+    act: "earth", t: chase(0.385, 0.41, 0.462, 0.486), side: "right",
     body: (
       <>
         <p className="when">{codeforces.title}</p>

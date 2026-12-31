@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import { ADRIFT, ARRIVED, LEAVE, REVEAL, SECOND, STAGING, coastTime, homeTime, hullTime, liftTime, orbitTime, type ActId } from "./types";
+import { ADRIFT, ARRIVED, LEAVE, REVEAL, SECOND, STAGING, chaseTime, coastTime, homeTime, hullTime, liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -20,7 +20,7 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
       rpm: 0.06 + 0.5 * between(p, LEAVE.start + 0.014, LEAVE.start + 0.024, LEAVE.start + 0.026, LEAVE.start + 0.045) + 0.42 * going,
     };
   },
-  earth: (p) => ({
+  earth: (x) => { const p = chaseTime(x); return {
     leaves: 0.14 + 0.5 * between(p, 0.55, 0.59, 0.84, 0.9) + 0.2 * between(p, 0.22, 0.26, 0.45, 0.5),
     engine: 0.42 * (1 - ease(p, 0.01, 0.06)) + 0.25 * ease(p, 0.09, 0.17) + 0.6 * between(p, 0.19, 0.235, 0.72, 0.84),
     rumble: 0.34 * between(p, 0.44, 0.565, 0.595, 0.66) + 0.24 * ease(p, 0.965, 1), // the harvester, felt before it is alongside; and something much larger, a long way off
@@ -28,7 +28,7 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     drone: 0.34 * between(p, 0.012, 0.055, 0.09, 0.13) + 0.3 * between(p, 0.25, 0.28, 0.3, 0.36) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
-  }),
+  }; },
   launch: (x) => { const p = liftTime(x), h = hullTime(x), c = coastTime(h); return {
     leaves: 0.05 * (1 - ease(p, 0.05, 0.12)),
     jets: 0.10 * (1 - ease(p, 0.1, 0.16)), // boil-off venting

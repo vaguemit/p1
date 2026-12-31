@@ -48,11 +48,32 @@ export const LEAVE = { start: .125, back: .225, stop: .40, cut: .425, go: .455, 
 export const CLIMB = 80 / 420;
 export const homeTime = (x: number) => x * (1 + CLIMB);
 
+/** The chase keeps its own clock. The turn into the corn and the shots down among it are short, so they get up to
+ *  twice the scroll; the rate changes gradually, and nothing jumps. */
+const CHASE = (() => {
+  const ease = (x: number, a: number, b: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const cost = (p: number) => 1 + .9 * ease(p, .47, .515) * (1 - ease(p, .56, .60)) + .7 * ease(p, .62, .66) * (1 - ease(p, .725, .75));
+  const sum = [0], N = 500;
+  for (let i = 0; i < N; i++) sum.push(sum[i]! + cost((i + .5) / N));
+  return sum.map((v) => v / sum[N]!);
+})();
+/** The chase's clock at a place on its scroll, and the other way round. */
+export const chaseTime = (x: number) => {
+  const N = CHASE.length - 1, at = Math.min(1, Math.max(0, x));
+  let a = 0, b = N;
+  while (b - a > 1) { const m = (a + b) >> 1; if (CHASE[m]! <= at) a = m; else b = m; }
+  return (a + (at - CHASE[a]!) / (CHASE[b]! - CHASE[a]!)) / N;
+};
+export const chaseScroll = (p: number) => {
+  const N = CHASE.length - 1, i = Math.min(N - 1, Math.floor(p * N));
+  return CHASE[i]! + (CHASE[i + 1]! - CHASE[i]!) * (p * N - i);
+};
+
 /** Fastest playback in screen heights a second, where a scene has something heavy to move. */
 export const paceAt = (id: ActId, p: number) => id === "home" ? (homeTime(p) > .2 && homeTime(p) < .66 ? .52 : .72) : undefined;
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 500 },
-  { id: "earth", label: "The Pursuit", vh: 640 },
+  { id: "earth", label: "The Pursuit", vh: 735 },
   { id: "launch", label: "Liftoff", vh: 786 },
   { id: "orbit", label: "Endurance", vh: 1135 },
   { id: "saturn", label: "Saturn", vh: 360 },

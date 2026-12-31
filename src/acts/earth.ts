@@ -3,7 +3,7 @@
  * and the world slides past by `S` metres, so wheels, dust and ground can never disagree.
  */
 import * as THREE from "three";
-import { CLIMB, LEAVE, homeTime, type ActFactory } from "@/stage/types";
+import { CLIMB, LEAVE, chaseTime, homeTime, type ActFactory } from "@/stage/types";
 import { cue, passes } from "@/stage/cues";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, punch, shake, weather } from "./effects";
 import { ladderRack } from "./chase";
@@ -769,7 +769,8 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   // to meet the truck head on (to AIR). From there on we travel with it.
   const RISE = .010, CLEAR = .070, FLYBY = .098, AIR = .235, PLOUGH = .692, TURN = .515;
   const DEEP = .692, OVERHEAD = .736;
-  const CUTS = [.165, AIR, .375, .486, .525, .549, .652, DEEP, OVERHEAD, .848];
+  const BESIDE = .519, BEHIND = .556;
+  const CUTS = [.165, AIR, .375, .486, BESIDE, BEHIND, .652, DEEP, OVERHEAD, .848];
   const HEADON = 1, FOLLOW = 2, WHEEL = 3, THREAT = 4, SIDE = 5, LEAVING = 6, INSIDE = 7, WAKE = 8, BREACH = 9, OPEN = 10;
   let view = -1;
   let take = -1;
@@ -791,15 +792,15 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     // beside the rear wheel
     { p: .402, pos: [2.5, .62, 5.6], at: [-1.1, .86, -3], fov: 41, roll: .014 },
     { p: .462, pos: [2.62, .46, 3.7], at: [-.7, .78, -3], fov: 45, roll: .02 },
-    { p: .4859, pos: [2.7, .5, 3.4], at: [-.7, .8, -3.1], fov: 46, roll: .02 },
-    // a longer lens from the same side: the machine has the road
-    { p: .486, pos: [-1.5, 1.95, 10.6], at: [-1.5, 1.75, -14], fov: 32 },
-    { p: .5249, pos: [-1.2, 1.7, 8.4], at: [-1.6, 1.6, -12], fov: 37, roll: -.01 },
+    // it falls back and swings across behind the tail, and past the cab the machine has the road
+    { p: .482, pos: [2.0, .95, 6.4], at: [-.95, 1.15, -6], fov: 42, roll: .012 },
+    { p: .503, pos: [-.7, 1.85, 9.8], at: [-1.5, 1.7, -12], fov: 36 },
+    { p: BESIDE - .0001, pos: [-1.2, 1.75, 8.7], at: [-1.6, 1.6, -12], fov: 37, roll: -.01 },
     // the front wheels go over
-    { p: .525, pos: [3.3, .66, -2.9], at: [-.4, .70, -1.7], fov: 52 },
-    { p: .5489, pos: [3.5, .72, -4.6], at: [-.3, .82, -1.3], fov: 50, roll: .02 },
+    { p: BESIDE, pos: [3.25, .65, -2.5], at: [-.4, .70, -1.75], fov: 52 },
+    { p: BEHIND - .0001, pos: [3.55, .73, -5.0], at: [-.25, .84, -1.2], fov: 50, roll: .02 },
     // behind it as the head of the machine goes by, and up, until there is one dark wake through a sea of leaves
-    { p: .549, pos: [1.7, 1.9, 9.6], at: [-1.5, 1.4, -4], fov: 44 },
+    { p: BEHIND, pos: [1.6, 1.95, 9.5], at: [-1.3, 1.43, -3.9], fov: 44.5 },
     { p: .580, pos: [1.2, 2.1, 9.2], at: [-.7, 1.5, -3.5], fov: 46, roll: -.012 },
     { p: .606, pos: [-.6, 3.9, 11.4], at: [.5, 1.4, -3.5], fov: 47, roll: -.015 },
     { p: .634, pos: [-3.6, 8.2, 15.2], at: [1.4, 1.4, -3.6], fov: 47 },
@@ -811,10 +812,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     { p: .6919, pos: [.45, 2.55, -4.2], at: [0, 1.6, 0], fov: 56, roll: -.03 },
     // deep in it now, corn to every side: high behind, one furrow running up the picture to the truck
     { p: DEEP, pos: [2.3, 8.0, 24.5], at: [-1.4, -1.0, -6], fov: 40, roll: .012 },
-    { p: OVERHEAD - .0001, pos: [1.7, 6.6, 18.5], at: [-1.1, -1.4, -8], fov: 41, roll: -.008 },
-    // up, until it looks straight down on the path the truck leaves, and down again behind it as the light opens ahead
-    { p: OVERHEAD, pos: [.2, 13.5, 11.5], at: [0, .4, -.6], fov: 43, roll: .02 },
-    { p: .754, pos: [0, 19, 8.6], at: [0, 0, 1.2], fov: 41, roll: .04 },
+    { p: .716, pos: [1.9, 7.2, 20.6], at: [-1.2, -1.2, -7], fov: 40.5 },
+    // and on without a cut: up, until it looks straight down on the path the truck leaves, and down again behind it as the light opens ahead
+    { p: .737, pos: [.9, 12.4, 14.6], at: [-.5, -.3, -2.8], fov: 41, roll: .02 },
+    { p: .757, pos: [0, 19, 8.6], at: [0, 0, 1.2], fov: 41, roll: .04 },
     { p: .775, pos: [0, 17, 8.2], at: [0, 0, .4], fov: 42, roll: -.01 },
     { p: .806, pos: [.3, 7.2, 12.4], at: [0, 1.4, -6], fov: 46 },
     { p: .830, pos: [.5, 2.7, 8.4], at: [0, 1.5, -6], fov: 49, roll: .02 },
@@ -832,8 +833,8 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     { p: .980, pos: [-5.6, 5.4, 17.6], at: [1.6, 2.6, -20], fov: 42 },
     // the drone has not stopped; the look goes up after it, and leaves the ground
     { p: 1, pos: [-5.9, 5.9, 18.4], at: [2.0, 14.2, -20], fov: 41 },
-  ]);
-  const shift = steps([[0, 0], [AIR, 0], [.262, .1], [.34, .1], [.405, -.1], [.4859, -.1], [.486, 0], [1, 0]]);
+  ], home ? undefined : [AIR, BESIDE, BEHIND, .652, DEEP, .848], .011);
+  const shift = steps([[0, 0], [AIR, 0], [.262, .1], [.34, .1], [.405, -.1], [.470, -.1], [.503, 0], [1, 0]]);
   const fwd = new THREE.Vector3();
   const cA = new THREE.Color(), cB = new THREE.Color();
   const tri = (out: THREE.Color, d: number, ...[a,b,c]: [number,number,number]) => (d < 1 ? out.set(a).lerp(cB.set(b), d) : out.set(b).lerp(cB.set(c), d - 1));
@@ -852,7 +853,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const dS = cut ? 0 : S - lastS;
     const seen = home ? 0 : CUTS.reduce((n, c) => n + (p >= c ? 1 : 0), 0);
     const angled = shot < LEAVE.cut ? 0 : shot < LEAVE.lane ? 1 : 2;
-    if (cut || (seen !== view && Math.max(seen, view) >= THREAT) || (home && angled !== angle)) grade.cut();
+    // some shots run into the next: from the wheel to behind the tail, and from deep in the corn to overhead
+    const joined = Math.max(seen, view) <= THREAT || Math.min(seen, view) === WAKE && Math.max(seen, view) === BREACH;
+    if (cut || (seen !== view && !joined) || (home && angled !== angle)) grade.cut();
     angle = angled;
     view = seen;
     u.uDir.value = dir;
@@ -960,7 +963,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       drone.position.set(lerp(lerp(-13.5, -9.5, s), -5.5, narrow) + .5*Math.sin(t*.4), 5.2 + .3*Math.sin(t*.57), lerp(lerp(14, 16.5, s), 5, narrow) + .6*Math.sin(t*.33)); // low on the left, level with the truck
       drone.rotation.set(-.02, .06*Math.sin(t*.5), .10*Math.sin(t*.48+1), "YXZ");
     }
-    const over = p < OVERHEAD ? 0 : window4(p,.72,.73,.775,.81);
+    const over = p < DEEP ? 0 : window4(p,.712,.742,.775,.81);
     if (over > 0) {
       const s = ramp(p, .74, .78);
       drone.position.lerp(warm.set(truck.position.x + 9.4 - 1.2*s, 5.2, lerp(5.5, -4.5, s)), over);
@@ -1385,7 +1388,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     },
     setProgress(x) {
       shot = homeTime(x);
-      p = home ? 0.8 : x;
+      p = home ? 0.8 : chaseTime(x);
     },
     resize(w, h) {
       W = w;
@@ -1438,20 +1441,20 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         cam.rotateZ(OVERHEAD_SKY.roll);
         cam.fov = OVERHEAD_SKY.fov + 14 * clamp(1.2 - cam.aspect);
         cam.updateProjectionMatrix();
-      } else if (!home && p > TURN) {
+      } else if (!home && p > .488) {
         // swung wide by the turn at first, then settling in directly behind
-        const follow = (p < .525 ? 0 : ramp(p,TURN,.575)) * (1 - ramp(p,.58,.64)), wide = view === LEAVING ? 1 - ramp(p,.58,.64) : 0;
+        const follow = (p < BESIDE ? 0 : ramp(p,TURN,.575)) * (1 - ramp(p,.58,.64)), wide = view === LEAVING ? 1 - ramp(p,.58,.64) : 0;
         const turn = clamp(u.uTurnDistance.value/30);
         const lag = 4*turn*(1-turn)*wide;
         const narrow = clamp(1.2-cam.aspect);
         // the camera at the front wheel stands still beside the lane; the others travel with the truck
-        cam.position.x += (view === SIDE ? 0 : truck.position.x) - lag*(1.9-1.3*narrow);
+        cam.position.x += (view === SIDE ? 0 : truck.position.x * ramp(p, .488, .515)) - lag*(1.9-1.3*narrow);
         cam.position.y += follow*(.65 + .85*lag);
         cam.rotateY(-lag*(.17-.074*narrow));
         cam.rotateX(-.13*follow);
       }
       if (!home && cam.aspect < 1) {
-        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (view === THREAT ? 1 : view === FOLLOW ? ramp(p, AIR, .3) : view === LEAVING || view === BREACH && p > .8 ? 1 : 0);
+        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (view === LEAVING ? 1 : view === BREACH ? ramp(p, .785, .825) : view >= FOLLOW && view <= THREAT ? ramp(p, AIR, .3) * (1 - window4(p, .345, .40, .465, .503)) : 0);
         // beside the truck the corn is still close behind, so a tall screen steps away sideways instead
         if (view === OPEN) cam.position.x += 3.4 * clamp((1 - cam.aspect) * 2) * (1 - ramp(p, .895, .918));
         if (view === OPEN) { cam.position.z += 1.1 * clamp((1 - cam.aspect) * 2) * ramp(p, .925, .94); cam.fov += 15 * clamp((1 - cam.aspect) * 2) * ramp(p, .90, .93); cam.updateProjectionMatrix(); }
@@ -1460,7 +1463,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }
       if (!home) {
         // the lens opens with speed, and rough ground reaches cameras that ride close to the truck
-        const close = view === HEADON || view === WHEEL || view === SIDE || view === INSIDE ? 1 : .25, s = shake(t, u.uWake.value, .0035*close*(1+clamp(p > TURN ? 1.2 : 0)));
+        const close = view === SIDE || view === INSIDE ? 1 : .25 + .75*(p < AIR ? ramp(p, .14, .18) : window4(p, .345, .39, .47, .503)), s = shake(t, u.uWake.value, .0035*close*(1+ramp(p, .50, BESIDE)));
         cam.rotateY(s.x);
         cam.rotateX(s.y);
         punch(cam, 3*u.uWake.value*u.uWake.value, s.roll);
@@ -1506,7 +1509,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       g.uGrain!.value = 0.006;
       if (!home) {
         // flying low and fast behind the truck: the crop near the edges rushes past, the truck stays sharp
-        g.uStreak!.value = view === LEAVING && p > .6 || view === WAKE || view === BREACH && p > .815 ? .042 * u.uWake.value : 0;
+        g.uStreak!.value = .042 * u.uWake.value * (view === LEAVING ? ramp(p, .59, .63) : view === WAKE || view === BREACH ? 1 - ramp(p, .71, .74) + ramp(p, .80, .835) : 0);
         g.uOcclude!.value = .85;
         g.uBounce!.value = .35;
         u.uClear.value = ramp(p, .85, .92);
