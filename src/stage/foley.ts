@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import type { ActId } from "./types";
+import { liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -19,14 +19,14 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
   }),
-  launch: (p) => ({
+  launch: (x) => { const p = liftTime(x); return {
     leaves: 0.05 * (1 - ease(p, 0.05, 0.12)),
     jets: 0.10 * (1 - ease(p, 0.1, 0.16)), // boil-off venting
-    rumble: 0.95 * between(p, 0.118, 0.19, 0.5, 0.95),
+    rumble: 0.95 * between(p, 0.118, 0.19, 0.5, 0.95) + 0.5 * between(x, 0.56, 0.6, 0.71, 0.73),
     roar: 0.75 * between(p, 0.13, 0.2, 0.44, 0.8),
     hull: 0.2 * ease(p, 0.75, 1),
-  }),
-  orbit: (p) => ({ hull: 0.26 + 0.08 * ease(p, 0.5, 0.7), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) }),
+  }; },
+  orbit: (x) => { const p = orbitTime(x); return { hull: (0.26 + 0.08 * ease(p, 0.5, 0.7)) * (1 - ease(x, 0.92, 0.99)), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) }; },
   saturn: (p) => ({ hull: 0.10 * ease(p, 0.74, 1) }),
   wormhole: (p) => ({ hull: 0.22, rumble: 0.6 * between(p, 0.5, 0.72, 0.8, 0.95) }),
   water: (p) => ({

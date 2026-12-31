@@ -23,11 +23,12 @@ h1, h2, h3 { font-family: var(--font-display), sans-serif; font-weight: 400; tex
 /* the outgoing picture leans in and dissolves into the next scene's air; both run without the main thread */
 .bridge { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
 .curtain::before { content: ""; position: absolute; inset: 0; z-index: 1; background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--air, #000) 82%, #fff 6%), var(--air, #000) 75%); opacity: 0; }
-.held .bridge { display: block; animation: lean 2.6s cubic-bezier(.3, .1, .3, 1) both; }
+.held .bridge { display: block; transform-origin: var(--at, 50% 50%); animation: lean 2.6s cubic-bezier(.3, .1, .3, 1) both; }
 .curtain.held::before { animation: melt 1.5s .1s ease-in both; }
-.held .load { z-index: 2; animation: melt .5s .9s both; }
-@keyframes lean { to { transform: scale(1.14); } }
-@keyframes melt { from { opacity: 0; } to { opacity: .94; } }
+.held .load { z-index: 2; animation: show .5s .9s both; }
+@keyframes show { from { opacity: 0; } }
+@keyframes lean { to { transform: var(--push, scale(1.14)); } }
+@keyframes melt { from { opacity: 0; } to { opacity: var(--melt, .94); } }
 .opening { position: absolute; inset: 0; }
 .opening img { width: 100%; height: 100%; object-fit: cover; }
 /* The opening picture stays up when the 3D has to be started by hand or is being tried again. */
