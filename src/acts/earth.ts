@@ -11,6 +11,7 @@ import { Grade, NOISE, mapNoise, mapped, noiseTable, readyNoise, Pointer, Rail, 
 import { readAway } from "./files";
 import { HOUSE_SHADE, plantYard } from "./yard";
 import { createDeparture, type Departure } from "./departure";
+import { createLakeside } from "./lakeside";
 import { REAPER, TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
 
 const ROAD = 2.75, EDGE = 3.95, TOP = 2.0;
@@ -297,8 +298,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           float shore = -soil.y + .055*q.x;
           far *= 1.-smoothstep(134.,138.,shore);
           if (uDir > 0.) far *= smoothstep(1.4,4.4,crossing(q.xz));
-          hill -= 4. * smoothstep(152.5,160.,shore);
-          hill += 12. * smoothstep(290.,430.,shore);
         #endif
         q.y = q.y * mix(.02, ${TOP.toFixed(2)}, far) * (1. - flat_) + hill; vW = q; gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
     fragmentShader: `#define OCT 4\n${NOISE}${sky_}${light_} uniform float ${home ? "uS, " : ""}uHouse; uniform vec3 uAir; varying vec3 vW; varying float vTop, vLift; ${YARD} ${home ? HOUSE_SHADE : ""}
@@ -330,7 +329,8 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         // Closed canopy far from any track hides the road, the verge and the soil: leave them out.
         bool top = false;
         #ifdef FIELD
-          float cross_ = crossing(vW.xz), dry = headland(q);
+          float cross_ = crossing(vW.xz), dry = uDir > 0. ? headland(q) : -1.;
+          if (dry > .35) discard; // from here on it is the headland, which has a ground of its own
           bool wheels = (uLane < .5 || uTurnDistance > 0. && q.x > 2.7) && vW.z > -3.;
           top = ax > ${(EDGE + 0.05).toFixed(2)} && vTop >= .3 && vLift >= .85 && dry < -2. && cross_ > 2.4 && !(wheels && abs(q.x-pathX(vW.z)) < 1.65);
         #endif
@@ -473,24 +473,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           vec3 glint = S*ns*D*F*vis*(1.-sh);
           c = mix(c,diffuse+glint,(1.-edge)*(1.-smoothstep(35.,90.,dist)));
         }
-        #ifdef FIELD
-          // The exposed bank slopes away to a reservoir. Evaluate distant water only
-          // inside its shoreline, using the existing noise and atmospheric pass.
-          if(dry > 9.) {
-            float bank = 16.4 + 2.6*sin(q.x*.11) + 1.6*vn(q*.21);
-            float farBank = 157.+46.*sin(q.x*.024)+20.*vn(q*.045);
-            float water = smoothstep(bank,bank+.45,dry)*(1.-smoothstep(farBank,farBank+3.,dry));
-            float wave = calm(q*vec2(1.2,7.)+uT*.56, 1.-smoothstep(.1,1.,pz));
-            // each patch of chop tips the mirror its own way, which spreads the sun into a road of sparks
-            vec2 chop = vec2(vn(q*vec2(1.7,3.1)+uT*.8), vn(q*vec2(2.3,4.3)-uT*.7))-.5, fleck = vec2(vn(q*7.+uT*1.7), vn(q.yx*8.3-uT*1.5))-.5;
-            vec3 bounced = reflect(V,normalize(vec3(chop.x*.20+fleck.x*.13,1.,chop.y*.20+fleck.y*.13)));
-            float glint = pow(max(0.,dot(bounced,uSun)),150.)*3.2 + .10*pow(max(0.,dot(reflect(V,vec3(0.,1.,0.)),uSun)),20.);
-            vec3 lake = mix(vec3(.004,.050,.082),vec3(.030,.150,.215),pow(1.+V.y,6.));
-            // wet sand and a pale line of silt where the water has fallen
-            c = mix(c, c*vec3(1.35,1.25,1.05), smoothstep(bank-4.5,bank-1.,dry)*(1.-water));
-            c = mix(c,lake*(.66+.66*wave)+S*glint,water);
-          }
-        #endif
         // Project the moving wing, body and tail along the sun vector.
         vec2 rel = vW.xz - uAir.xz + uSun.xz * max(0.,uAir.y-vW.y)/max(.1,uSun.y);
         float wing = (1.-smoothstep(5.5,7.,abs(rel.x)))*(1.-smoothstep(.12,.92,abs(rel.y)));
@@ -796,13 +778,15 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     { p: .848, pos: [7.0, .82, -14.5], at: [.4, 1.6, -3], fov: 40, roll: -.012 },
     { p: .868, pos: [7.8, .82, -9.4], at: [.1, 1.5, -.6], fov: 39 },
     { p: .886, pos: [9.2, .86, -2.6], at: [0, 1.45, -.3], fov: 39 },
-    { p: .908, pos: [8.6, 1.0, 1.9], at: [0, 1.40, -.7], fov: 41 },
-    { p: .938, pos: [2.2, 2.5, 9.4], at: [.4, 1.25, -4], fov: 44, roll: .02 },
-    { p: .960, pos: [.5, 3.15, 7.6], at: [.7, 1.6, -5], fov: 46 },
-    // over the roof, to the sun on the water
-    { p: .978, pos: [-.1, 3.05, 1.2], at: [5.2, 2.3, -7], fov: 47 },
-    { p: .992, pos: [-.62, 2.2, -1.12], at: [7.33, 1.75, -7.17], fov: 47 },
-    { p: 1, pos: [-.66, 1.98, -1.22], at: [7.29, 1.70, -7.27], fov: 46 },
+    { p: .906, pos: [8.2, 1.0, 3.2], at: [0, 1.40, -1.2], fov: 42 },
+    // in behind it, low, as the brakes go on: water on both sides, nowhere left to go
+    { p: .926, pos: [3.4, 1.9, 6.6], at: [-.2, 1.5, -5], fov: 42, roll: .03 },
+    { p: .946, pos: [-1.3, 2.2, 9.2], at: [.35, 1.45, -5], fov: 43, roll: .022 },
+    // it settles, and we draw back from it until it is a small thing on the edge of a great deal of water
+    { p: .966, pos: [-4.4, 4.3, 14.6], at: [1.2, 1.2, -14], fov: 43 },
+    { p: .980, pos: [-5.6, 5.4, 17.6], at: [1.6, 2.6, -20], fov: 42 },
+    // the drone has not stopped; the look goes up after it, and leaves the ground
+    { p: 1, pos: [-5.9, 5.9, 18.4], at: [2.0, 14.2, -20], fov: 41 },
   ]);
   const shift = steps([[0, 0], [AIR, 0], [.262, .1], [.34, .1], [.405, -.1], [.4859, -.1], [.486, 0], [1, 0]]);
   const fwd = new THREE.Vector3();
@@ -812,6 +796,8 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const lift: number[] = [];
   const wheels = ["wheel_FL","wheel_FR","wheel_RL","wheel_RR"];
   let combine: THREE.Group | undefined;
+  const lakeside = home ? undefined : createLakeside(u, tier, crop);
+  if (lakeside) scene.add(lakeside.group);
   const reaper: { wheels: [THREE.Object3D, number][]; reel?: THREE.Object3D } = { wheels: [] };
   function pose(dt: number, t: number) {
 
@@ -906,6 +892,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       b.rotation.x = spring[1]![0];
       b.rotation.z = spring[2]![0];
     }
+    lakeside?.set(take !== 0 && p > .5, p > .74, truck.position.x, truck.rotation.y);
     // Shallow descending S-turn, passing close enough to read the wing planform.
     const chase = ramp(p, .245, .345), leave = ramp(p, .84, 1);
     const bank = .33*Math.cos(p*10.3+.32) + .12*Math.sin(t*.48) + .32*leave;
@@ -1352,9 +1339,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         cam.rotateX(-.13*follow);
       }
       if (!home && cam.aspect < 1) {
-        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (take !== 0 && p < RISE || view === THREAT ? 1 : view === FOLLOW ? ramp(p, AIR, .3) : view === LEAVING || view === BREACH && p > .8 ? 1 : view === OPEN ? ramp(p, .925, .945) - ramp(p, .96, .98) : 0);
+        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (take !== 0 && p < RISE || view === THREAT ? 1 : view === FOLLOW ? ramp(p, AIR, .3) : view === LEAVING || view === BREACH && p > .8 ? 1 : 0);
         // beside the truck the corn is still close behind, so a tall screen steps away sideways instead
-        if (view === OPEN) cam.position.x += 3.4 * clamp((1 - cam.aspect) * 2) * (1 - ramp(p, .915, .94));
+        if (view === OPEN) cam.position.x += 3.4 * clamp((1 - cam.aspect) * 2) * (1 - ramp(p, .895, .918));
+        if (view === OPEN) { cam.position.z += 1.1 * clamp((1 - cam.aspect) * 2) * ramp(p, .925, .94); cam.fov += 15 * clamp((1 - cam.aspect) * 2) * ramp(p, .90, .93); cam.updateProjectionMatrix(); }
         if (view === SIDE) { cam.fov += 16 * clamp((1 - cam.aspect) * 2); cam.rotateY(.10 * clamp((1 - cam.aspect) * 2)); cam.updateProjectionMatrix(); }
         cam.updateMatrixWorld();
       }
