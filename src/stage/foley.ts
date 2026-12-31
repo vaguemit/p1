@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import { LEAVE, liftTime, orbitTime, type ActId } from "./types";
+import { LEAVE, REVEAL, STAGING, hullTime, liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -22,16 +22,17 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
   earth: (p) => ({
     leaves: 0.14 + 0.5 * between(p, 0.55, 0.59, 0.84, 0.9) + 0.2 * between(p, 0.22, 0.26, 0.45, 0.5),
     engine: 0.42 * (1 - ease(p, 0.01, 0.06)) + 0.25 * ease(p, 0.09, 0.17) + 0.6 * between(p, 0.19, 0.235, 0.72, 0.84),
-    rumble: 0.34 * between(p, 0.44, 0.565, 0.595, 0.66), // the harvester, felt before it is alongside
+    rumble: 0.34 * between(p, 0.44, 0.565, 0.595, 0.66) + 0.24 * ease(p, 0.965, 1), // the harvester, felt before it is alongside; and something much larger, a long way off
     rpm: 0.35 + 0.4 * ((p * 7) % 1) * (1 - ease(p, 0.72, 0.8)),
     drone: 0.34 * between(p, 0.045, 0.075, 0.09, 0.13) + 0.3 * between(p, 0.25, 0.28, 0.3, 0.36) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
   }),
-  launch: (x) => { const p = liftTime(x); return {
+  launch: (x) => { const p = liftTime(x), h = hullTime(x); return {
     leaves: 0.05 * (1 - ease(p, 0.05, 0.12)),
     jets: 0.10 * (1 - ease(p, 0.1, 0.16)), // boil-off venting
-    rumble: 0.95 * between(p, 0.118, 0.19, 0.5, 0.95) + 0.5 * between(x, 0.56, 0.6, 0.71, 0.73),
+    rumble: 0.95 * between(p, 0.118, 0.19, 0.5, 0.95) * (1 - ease(h, 0, 0.02)) + 0.24 * (1 - ease(x, REVEAL * 0.3, REVEAL * 1.4))
+      + 0.5 * between(h, 0.005, 0.03, STAGING.cutoff - 0.02, STAGING.cutoff + 0.02) + 0.4 * ease(h, STAGING.relight, STAGING.relight + 0.06),
     roar: 0.75 * between(p, 0.13, 0.2, 0.44, 0.8),
     hull: 0.2 * ease(p, 0.75, 1),
   }; },
