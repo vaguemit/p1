@@ -7,14 +7,19 @@ import { LEAVE, type ActFactory } from "@/stage/types";
 import { cue, passes } from "@/stage/cues";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, punch, shake, weather } from "./effects";
 import { ladderRack } from "./chase";
-import { Grade, NOISE, mapNoise, mapped, noiseTable, readyNoise, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
+import { Grade, NOISE, mapNoise, mapped, noiseTable, readyNoise, Pointer, Rail, bake, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
 import { readAway } from "./files";
 import { HOUSE_SHADE, plantYard } from "./yard";
 import { createDeparture, type Departure } from "./departure";
 import { createLakeside } from "./lakeside";
-import { REAPER, TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
+import { REAPER, TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, grassGeometry, plantField, reach } from "./field";
 
 const ROAD = 2.75, EDGE = 3.95, TOP = 2.0;
+/** The hour at which the farmhouse hands over to the chase, and where its sun then stands (radians up, and clockwise from -z). */
+const DAWN = .95, sunUp = (day: number) => lerp(lerp(.42, .13, clamp(day)), -.03, clamp(day - 1)), sunAt = (day: number) => lerp(1.25, .42, clamp(day));
+const sunward = (out: THREE.Vector3, el: number, az: number) => out.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+/** The chase's own hour. */
+const NOON = { el: .36, az: .92 };
 const SKY = /* glsl */ `
   uniform float uT, uDay; uniform vec3 uSun;
   vec3 three(vec3 a, vec3 b, vec3 c){ return uDay < 1. ? mix(a, b, uDay) : mix(b, c, uDay - 1.); }
@@ -207,7 +212,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     uT: { value: 0 }, uDay: { value: 0 }, uSun: { value: new THREE.Vector3(0.8, 0.45, -0.25).normalize() },
     uS: { value: 0 }, uHouse: { value: -1000 }, uCam: { value: new THREE.Vector3() }, uRear: { value: 0 },
     uTurnDistance: { value: -1e4 }, uLane: { value: EDGE }, uDir: { value: 1 }, uCross: { value: 0 }, uSpray: { value: 0 }, uClear: { value: 0 }, uAir: { value: new THREE.Vector3() }, uTurn: { value: 0 }, uWake: { value: 0 },
-    tAir: { value: null as THREE.Texture | null }, uInvVP: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) },
+    tAir: { value: null as THREE.Texture | null }, uDawn: { value: 0 }, uInvVP: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uFwd: { value: new THREE.Vector3(0, 0, -1) },
     tSmoke: { value: null as THREE.Texture | null }, tNoise: noiseTable.u, tBroad: noiseTable.broad,
   };
   const tabled = !home && tier.name !== "high";
@@ -217,7 +222,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const sky_ = home ? SKY : FIELD_SKY, light_ = home ? LIGHT : FIELD_LIGHT;
   const crop: Record<string, string> = home ? {} : { FIELD: "", ...(tier.post ? {} : { FLATFOG: "" }) };
   const span = reach(tier);
-  let airRT: THREE.WebGLRenderTarget | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
+  let airRT: THREE.WebGLRenderTarget | null = null, dawnRT: THREE.WebGLRenderTarget | null = null, dawnLight: THREE.Texture | null = null, noonAir: THREE.Texture | null = null, noonLight: THREE.Texture | null = null, field: Awaited<ReturnType<typeof plantField>> | null = null;
 
   // ---------- sky, hills, stars ----------
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), new THREE.ShaderMaterial({
@@ -235,7 +240,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
             // Lit by the same sun: thin edges glow, thick middles shade themselves.
             float thick = fbm(wind + uSun.xz * .16), rim = pow(max(dot(d, uSun), 0.), 6.);
             vec3 body = mix(vec3(1.02,.97,.90), vec3(.50,.56,.66), smoothstep(.42,.80,thick)) + vec3(.75,.58,.36) * rim * (1. - cloud * .6);
-            c = mix(c, body, cloud * .62 * smoothstep(.01,.16,d.y));
+            c = mix(c, body, cloud * .62 * (1. - uDawn) * smoothstep(.01,.16,d.y));
         }
         #endif
         // Neither shot reaches the stellar fade (uDay >= 1.35).
@@ -585,9 +590,48 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     scene.add(mesh);
     cornSets.push(mesh);
   };
+  // The dry weeds between the lane and the corn, the same as along the lane of the chase.
+  const weeds: THREE.Mesh[] = [];
   if (home) {
     sow(true);
     sow(false);
+    const r = rng(907), LONG = 14, tuftMat = new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: u,
+      vertexShader: `#define OCT 3\n${NOISE} attribute vec4 root; attribute vec2 blade; uniform float uT, uWake; uniform vec3 uCam, uAir; varying vec3 vN, vW, vK;
+        void main(){
+          float ax = abs(root.x), grow = (1. - smoothstep(26., 44., abs(uCam.z - root.y))) * smoothstep(2.4, 3.5, ax) * smoothstep(7., 13., root.y) * (.55 + 1.05 * vn(vec2(root.x * 1.3, root.y * .55)));
+          float a = root.z * 6.283, ca = cos(a), sa = sin(a); vec3 q = position * vec3(1.5, 1., 1.5); q.xz = mat2(ca, sa, -sa, ca) * q.xz;
+          vec3 m = normal; m.xz = mat2(ca, sa, -sa, ca) * m.xz;
+          q *= grow * (.55 + .8 * root.w);
+          float bend = blade.x * blade.x;
+          q.x += bend * (.05 * sin(uT * 2.3 + root.y * .7 + root.x * 3.) + sign(root.x) * .16 * uWake * exp(-pow((root.y - uAir.z) * .16, 2.)));
+          q += vec3(root.x, 0., root.y); vW = q; vN = m; vK = vec3(blade, root.w);
+          gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
+      fragmentShader: `#define OCT 3\n${NOISE}${SKY}${LIGHT} varying vec3 vN, vW, vK;
+        void main(){
+          vec3 V = vW - cameraPosition; float dist = length(V); V /= dist; vec3 n = normalize(vN); if (dot(n, V) > 0.) n = -n;
+          vec3 alb = mix(vec3(.060, .088, .022), vec3(.29, .215, .095), clamp(vK.y * .75 + vK.x * .35 + (vK.z - .5) * .5, 0., 1.));
+          // the corn on the sunny side throws its shadow over them, ragged along the top
+          float side = sign(uSun.x) * vW.x, shade = ${TOP.toFixed(1)} - (${EDGE.toFixed(2)} - side) * max(uSun.y, .03) / max(abs(uSun.x), .05) + (vn(vec2(vW.z * 2.6, 1.)) - .5) * .9;
+          float sun = mix(.10, 1., smoothstep(shade - .3, shade + .3, vW.y)), foot = mix(.28, 1., smoothstep(0., .55, vK.x));
+          float nl = max(dot(n, uSun), 0.), tl = max(dot(-n, uSun), 0.);
+          vec3 c = alb * foot * (sunCol() * sun * (nl * .8 + tl * .75 + .10) + ambCol() * 1.05);
+          gl_FragColor = vec4(fogged(c, V, dist), 1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    for (let z = 7; z < 105; z += LONG) {
+      const g = grassGeometry(), roots: number[] = [];
+      for (let j = 0; j < 1580 * tier.density * (tier.name === "high" ? 1 : .6); j++) roots.push((j % 2 ? 1 : -1) * (2.55 + 1.65 * Math.pow(r(), .7)), z + r() * LONG, r(), r());
+      g.setAttribute("root", new THREE.InstancedBufferAttribute(new Float32Array(roots), 4));
+      g.instanceCount = roots.length / 4;
+      g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .4, z + LONG / 2), 8.6);
+      const strip = new THREE.Mesh(g, tuftMat);
+      strip.userData.z = z + LONG / 2;
+      scene.add(strip);
+      weeds.push(strip);
+    }
   }
 
   // ---------- dust: each puff belongs to one metre of road, so it stays where it was thrown up ----------
@@ -731,7 +775,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const rail = new Rail([
     // from where the farmhouse left us: behind the truck, its tailgate close, the lane running on past it. It draws away
     // and we climb after it until the whole country is laid out, one machine at work far down the lane.
-    { p: 0, pos: [2.45, 1.55, 6.6], at: [-.77, 1.6, -13], fov: 45 },
+    { p: 0, pos: [2.45, 1.55, 6.05], at: [-.77, 1.6, -13], fov: 45 },
     { p: .022, pos: [2.35, 1.95, 9.4], at: [-.5, 1.6, -13], fov: 43 },
     { p: RISE - .0001, pos: [.9, 6.6, 18], at: [0, 2.2, -22], fov: 41 },
     // the drone's own view of it, then down to the road to meet the truck head on, until it is past us
@@ -843,11 +887,18 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     spray = dt && !cut ? Math.max(speed, hanging, spray*Math.exp(-dt*2.8)) : hanging;
     u.uSpray.value = spray;
     u.uHouse.value = home ? -27 : -10000;
-    const day = home ? angled === 0 ? lerp(1.12, .92, ramp(shot, 0, LEAVE.cut)) : angled === 1 ? .84 : lerp(1.0, .95, ramp(shot, LEAVE.lane, 1)) : 0.08;
+    // the first shot of the chase is still the farmhouse's morning, and brightens as we climb
+    const opening = !home && p < RISE, clearing = ramp(p, .004, RISE);
+    const day = home ? angled === 0 ? lerp(1.12, .92, ramp(shot, 0, LEAVE.cut)) : angled === 1 ? .84 : lerp(1.0, DAWN, ramp(shot, LEAVE.lane, 1)) : opening ? lerp(DAWN, .5, clearing) : 0.08;
     u.uDay.value = day;
+    u.uDawn.value = opening ? lerp(1, .35, clearing) : 0;
+    if (!home && noonLight) {
+      // the farmhouse's light on the truck as well; the lane there runs the other way
+      scene.environment = opening && dawnLight ? dawnLight : noonLight;
+      scene.environmentRotation.y = opening && dawnLight ? Math.PI : 0;
+    }
     // the sun slides from high right to low, ahead of us
-    const el = home ? lerp(lerp(0.42, 0.13, clamp(day)), -0.03, clamp(day - 1)) : .36, az = home ? lerp(1.25, .42, clamp(day)) : .92;
-    u.uSun.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    sunward(u.uSun.value, home || opening ? sunUp(day) : NOON.el, home ? sunAt(day) : opening ? sunAt(DAWN) - Math.PI : NOON.az);
 
     // truck: wheels turn with the ground, body rides on springs a beat behind the bumps
     const spin = -X / wheelR;
@@ -937,6 +988,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     house.position.set(0, 0, u.uHouse.value);
     house.visible = home;
     if (home) for (const m of glow) m.emissiveIntensity = m.name === "tail" ? .12 + .85 * lamps.tail + 3.2 * lamps.brake : m.name === "head" ? .05 + 1.5 * lamps.head : .1 + lamps.head;
+    else if (opening) for (const m of glow) m.emissiveIntensity = m.name === "tail" ? .97 : m.name === "head" ? 1.55 : 1.1;
     else for (const m of glow) m.emissiveIntensity = (m.name === "tail" ? .1 * (1.2 + 3.4*Math.max(ramp(p,.905,.918), window4(turn,-8,-6,3,6))) : .16);
 
     sun.position.copy(u.uSun.value).multiplyScalar(42);
@@ -946,7 +998,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     sun.color.copy(tri(cA, day, 0xfff1dc, 0xffa050, 0xff6a3a));
     sun.intensity = day < 1 ? lerp(3.3, 3.6, day) : lerp(3.6, 0.1, day - 1);
     hemi.color.copy(tri(cA, day, 0x9fc4ee, 0xa08aa8, 0x33486e));
-    hemi.intensity = !home ? 1.03 : day < 1 ? 0.7 : lerp(0.7, 0.35, day - 1);
+    hemi.intensity = !home ? lerp(1.03, .7, u.uDawn.value) : day < 1 ? 0.7 : lerp(0.7, 0.35, day - 1);
     scene.environmentIntensity = day < 1 ? lerp(1, 0.75, day) : lerp(0.75, 0.1, day - 1);
   }
 
@@ -1009,21 +1061,69 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
 
   // These two shots always start with the same environment. Load the
   // original half floats and keep the live bake for unsupported browsers.
+  const halves = (bytes: ArrayBuffer, offset: number, w: number, h: number) => {
+    const t = new THREE.DataTexture(new Uint16Array(bytes, offset, w*h*4), w, h, THREE.RGBAFormat, THREE.HalfFloatType);
+    t.minFilter = t.magFilter = THREE.LinearFilter;
+    t.needsUpdate = true;
+    return t;
+  };
+  // While the morning clears, the two skies are mixed into one small map, and only when the mixture changes.
+  // uEast turns the later sky round, so that both have the sun on the same side.
+  const morning = new THREE.ShaderMaterial({
+    depthTest: false, toneMapped: false, uniforms: { tNoon: { value: null }, tDawn: { value: null }, uMix: { value: 1 }, uEast: { value: (NOON.az - sunAt(DAWN) + Math.PI) / (2 * Math.PI) } },
+    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
+    fragmentShader: "varying vec2 vUv; uniform sampler2D tNoon, tDawn; uniform float uMix, uEast; void main(){ gl_FragColor = vec4(mix(texture2D(tNoon, vUv + vec2(uEast, 0.)).rgb, texture2D(tDawn, vUv).rgb, uMix), 1.); }",
+  });
+  const clearingScene = new THREE.Scene(), flat = new THREE.Camera();
+  let mixedRT: THREE.WebGLRenderTarget | null = null, mixed = -1;
+  function clearSky() {
+    if (home || !noonAir || !dawnRT) return;
+    const k = u.uDawn.value;
+    if (!k) return void (u.tAir.value = noonAir);
+    if (!mixedRT) {
+      mixedRT = new THREE.WebGLRenderTarget(512, 256, { type: THREE.HalfFloatType, depthBuffer: false });
+      mixedRT.texture.wrapS = THREE.RepeatWrapping;
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), morning);
+      quad.frustumCulled = false;
+      clearingScene.add(quad);
+      morning.uniforms.tNoon!.value = noonAir;
+    }
+    if (k !== mixed) {
+      mixed = morning.uniforms.uMix!.value = k;
+      renderer.setRenderTarget(mixedRT);
+      renderer.render(clearingScene, flat);
+      renderer.setRenderTarget(null);
+    }
+    u.tAir.value = mixedRT.texture;
+  }
+  /** The sky and the light the farmhouse ends in, laid out for the chase, where the lane runs the other way. */
+  async function lastLight() {
+    dawnRT = new THREE.WebGLRenderTarget(512, 256, { type: THREE.HalfFloatType, depthBuffer: false });
+    dawnRT.texture.wrapS = THREE.RepeatWrapping;
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      depthTest: false, toneMapped: false, uniforms: { uT: { value: 0 }, uDay: { value: DAWN }, uSun: { value: sunward(new THREE.Vector3(), sunUp(DAWN), sunAt(DAWN)) } },
+      vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }",
+      fragmentShader: `#define OCT 4\n${NOISE}${SKY} varying vec2 vUv; void main(){
+        float az = (vUv.x - .5) * 6.2831853, y = vUv.y * vUv.y, r = sqrt(1. - y * y);
+        gl_FragColor = vec4(min(skyCol(vec3(-sin(az) * r, y, cos(az) * r)), vec3(6.)), 1.); }`,
+    }));
+    quad.frustumCulled = false;
+    await bake(renderer, dawnRT, quad);
+    morning.uniforms.tDawn!.value = dawnRT.texture;
+    const bytes = (await readAway("/light/home.hdrz"))?.bytes;
+    if (bytes?.byteLength !== 768*1024*8) return;
+    dawnLight = halves(bytes, 0, 768, 1024);
+    dawnLight.mapping = THREE.CubeUVReflectionMapping;
+  }
   async function cachedLight() {
     const bytes = (await readAway(home ? "/light/home.hdrz" : "/light/earth.hdrz"))?.bytes;
     const size = 768*1024*8;
     if (!bytes || bytes.byteLength !== size + (home ? 0 : 512*256*8)) return false;
-    const texture = (offset:number,w:number,h:number) => {
-      const t = new THREE.DataTexture(new Uint16Array(bytes,offset,w*h*4),w,h,THREE.RGBAFormat,THREE.HalfFloatType);
-      t.minFilter = t.magFilter = THREE.LinearFilter;
-      t.needsUpdate = true;
-      return t;
-    };
-    const env = texture(0,768,1024);
+    const env = halves(bytes,0,768,1024);
     env.mapping = THREE.CubeUVReflectionMapping;
     scene.environment = env;
     if (!home) {
-      const air = texture(size,512,256);
+      const air = halves(bytes,size,512,256);
       air.wrapS = THREE.RepeatWrapping;
       u.tAir.value = air;
     }
@@ -1033,14 +1133,21 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     pose(0, 0);
     const [, cached] = await Promise.all([readyNoise(renderer),
       process.env.NEXT_PUBLIC_BAKE_LIGHTING !== "1" && cachedLight()]);
-    if (cached) return;
+    if (!home) await lastLight();
+    if (cached) {
+      noonLight = scene.environment;
+      noonAir = u.tAir.value;
+      return clearSky();
+    }
+    // the live bake is of the chase's own hour, whatever the scroll shows
+    const hour = home ? u : { ...u, uSun: { value: sunward(new THREE.Vector3(), NOON.el, NOON.az) }, uDawn: { value: 0 } };
     if (home) u.uDay.value = .6;
     else {
-      airRT = await bakeAir(renderer, u.uSun.value);
+      airRT = await bakeAir(renderer, hour.uSun.value);
       u.tAir.value = airRT.texture;
     }
     const es = new THREE.Scene();
-    const em = new THREE.ShaderMaterial({ uniforms: u, side: THREE.BackSide, toneMapped: false,
+    const em = new THREE.ShaderMaterial({ uniforms: hour, side: THREE.BackSide, toneMapped: false,
       vertexShader: "varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
       fragmentShader: `#define OCT 3\n${NOISE}${sky_} varying vec3 vD; void main(){
           // Pre-filtered sky and one diffuse bounce from the lane and field.
@@ -1053,6 +1160,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const eb = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em);
     es.add(eb);
     await lightFrom(renderer, scene, es);
+    noonLight = scene.environment;
+    noonAir = u.tAir.value;
+    clearSky();
     if (process.env.NEXT_PUBLIC_BAKE_LIGHTING === "1") {
       const save = (rt: THREE.WebGLRenderTarget, name: string) => {
         const pixels = new Uint16Array(rt.width*rt.height*4);
@@ -1301,6 +1411,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     frame(dt, t) {
       pointer.step(dt);
       pose(dt, t);
+      clearSky();
       const open = home ? 1 : 0.75, d = drift(t, .005 * open * (home ? 1 : u.uWake.value));
       rail.apply(cam, p, { x: d.x - pointer.x * 0.02 * open, y: d.y - pointer.y * 0.012 * open });
       if (home) {
@@ -1385,22 +1496,23 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }
       dust.visible = spray > 0.01;
       washing?.step(dt, (_, out) => out.set(0.9 * Math.sin(t * 1.3) + 0.6 * Math.sin(t * 2.9), 0, 1.1 * Math.sin(t * 1.7 + 1)));
-      const g = grade.u;
+      for (const strip of weeds) strip.visible = Math.abs(strip.userData.z - cam.position.z) < 50;
+      const g = grade.u, dawn = u.uDawn.value;
       (g.uDrift!.value as THREE.Vector3).set(0, 0, slid);
       // hot air over the lane, and behind the drone's engine
-      g.uMirage!.value = home ? 0.25 : .55*ramp(p,.14,.21);
+      g.uMirage!.value = home ? 0.25 : Math.max(.25*dawn, .55*ramp(p,.14,.21));
       if (!home) {
         grade.haze(0, cam, warm.set(0, 0.35, 3.2).applyMatrix4(drone.matrixWorld), [2.2, 0.9]);
         grade.haze(1, cam, warm.set(truck.position.x-.76,.37,2.6*u.uDir.value), [.56,.34*u.uWake.value]);
       }
-      grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02 + .05*ramp(p,.965,1), home ? 0.045 : 0.03);
-      g.uHalation!.value = home ? 0.1 : 0.05;
+      grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02 + .03*dawn + .05*ramp(p,.965,1), home ? 0.045 : 0.03 + .015*dawn);
+      g.uHalation!.value = home ? 0.1 : 0.05 + .05*dawn;
       g.uFade!.value = 0;
       const sky = take === 0 && p < FLYBY;
       g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (home ? 0 : sky ? .30 : .30*window4(p,.55,.60,.78,.82) + .22*window4(p,.78,.82,.8475,.848) + .30*ramp(p,.915,.945) + (take === 0 ? .2*(1-ramp(p,.13,.2)) : 0));
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
-      g.uVignette!.value = lerp(0.18, 0.29, open) + (sky ? .16 : 0);
-      g.uSat!.value = home ? 1 : sky ? .9 : take === 1 ? .94 : .86; // the two high shots are duller, as from a drone
+      g.uVignette!.value = lerp(0.18, 0.29, lerp(open, 1, dawn)) + (sky ? .16 : 0);
+      g.uSat!.value = home ? 1 : sky ? .9 : take === 1 ? .94 + .06*dawn : .86; // the two high shots are duller, as from a drone
       g.uGrain!.value = 0.006;
       if (!home) {
         // flying low and fast behind the truck: the crop near the edges rushes past, the truck stays sharp
@@ -1414,7 +1526,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       // a colder, deeper sky under the drone; a yellow one over the water at the end
       const gold = home ? 0 : ramp(p, .965, .995);
       if (sky) (g.uGain!.value as THREE.Color).setRGB(.60, .94, 1.04);
-      else (g.uGain!.value as THREE.Color).setRGB(1 + .04*gold, .99 - .01*gold, home ? .955 : 1 - .24*gold);
+      else (g.uGain!.value as THREE.Color).setRGB(1 + .04*gold, .99 - .01*gold, home ? .955 : 1 - .24*gold - .045*dawn);
       g.uFocus!.value = Math.max(2, cam.position.distanceTo(truck.position) - 2.3);
       if (home) g.uFocus!.value = angle ? Math.max(3, cam.position.distanceTo(truck.position) - 1.5) : lerp(cam.position.distanceTo(house.position), cam.position.distanceTo(truck.position), ramp(shot, LEAVE.back, LEAVE.stop));
       g.uAperture!.value = home ? (angle === 1 ? .035 : .12) : 0.16 * window4(p, 0.22, 0.28, 0.56, 0.62);
@@ -1423,6 +1535,12 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     dispose() {
       pointer.dispose();
       airRT?.dispose();
+      dawnRT?.dispose();
+      mixedRT?.dispose();
+      noonAir?.dispose();
+      disposeAll(renderer, clearingScene);
+      dawnLight?.dispose();
+      noonLight?.dispose();
       retire(renderer, cornMat);
       grade.dispose();
       disposeAll(renderer, scene);
