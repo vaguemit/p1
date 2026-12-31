@@ -5,6 +5,7 @@ import { REVEAL, STAGING, hullTime, liftTime, type ActFactory } from "@/stage/ty
 import { assembly } from "./parts";
 import { BELOW, altitude, collar, exhaust, flash, lettering, onHull, stringers } from "./staging";
 import { ascent } from "./ascent";
+import { CAST, DUCTS, GROUND, PLAIN, SHAFT, buried, silo } from "./silo";
 import { AXLE, STERN, loadRanger } from "./ranger";
 import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, mapNoise, readyNoise, disposeAll, ramp, rng, window4 } from "./kit";
 import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weather } from "./effects";
@@ -50,7 +51,6 @@ function vehicle() {
 
 function facility() {
   const { box, part, tube, build } = assembly();
-  box(0,-.6,0,840,1.2,840,0x615f5c);
   // Slotted deck, clear underneath the engines.
   for(const s of [-1,1]) {
     box(0,6,s*5,40,2,4,iron);
@@ -91,7 +91,7 @@ function facility() {
   const random=rng(81);
   for (let i=0;i<48;i++) {
     const h=1+random()**3*5;
-    const x=(random()-.5)*520,z=-140-random()*140;
+    const x=(random()-.5)*520,z=-150-random()*130;
     tube(x,0,z,3.5,h,steel);
     tube(x,h,z,3.5,1.25,chalk,.34);
   }
@@ -108,7 +108,8 @@ function facility() {
   }
   const distance=build();
   distance.castShadow=false;
-  for(const x of [-45,34])tube(x,58,-30,.25,.5,chalk);
+  distance.position.y=GROUND;
+  for(const x of [-45,34])tube(x,GROUND+58,-30,.25,.5,chalk);
   tube(-14,77,-2,.22,.38,chalk);
   for(let y=10;y<62;y+=11.2)box(-11,y,1,.38,.38,.38,chalk);
   const lamps=build();
@@ -120,16 +121,18 @@ function facility() {
 export const createLaunch: ActFactory = (canvas,tier) => {
   const renderer=makeRenderer(canvas,tier), grade=new Grade(renderer,tier);
   const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(40,1,.5,1800);
-  const {lower,upper}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility();
+  const {lower,upper}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility(), bunker=silo(tier.name==="high");
   const word=lettering("ENDURANCE");
   word.position.y=16.8; lower.add(word);
   rocket.add(lower,upper);
-  scene.add(rocket,pad,arms,distance,lamps);
+  scene.add(rocket,pad,arms,distance,lamps,bunker.group);
   scene.fog=new THREE.Fog(0xd5c6b5,86,310);
   lower.material.fog=word.material.fog=false;
   const key=new THREE.DirectionalLight(0xffe6cb,4.1);
-  key.position.set(78,61,-21);
-  key.target.position.set(0,30,0);
+  // over the plain; almost none of it reaches down the shaft
+  const SUNWARD=new THREE.Vector3(78,31,-21), HOLD=new THREE.Vector3(0,GROUND+10,0);
+  key.target.position.copy(HOLD);
+  key.position.copy(HOLD).add(SUNWARD);
   const light=new THREE.PointLight(0xff882b,0,54);
   light.position.set(0,-2,1);
   lower.add(light);
@@ -165,16 +168,13 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     diffuseColor.rgb*=1.-.86*soot; roughnessFactor=mix(roughnessFactor,.94,soot); metalnessFactor*=1.-soot;
     totalEmissiveRadiance+=blackbody(mix(300.,1650.,heat*smoothstep(1.9,.0,vAt.y)*(.86+.2*fleck)));
   `) as typeof lower.material;
+  const lit={value:1}, toSun=SUNWARD.clone().normalize();
+  buried(lower.material as THREE.MeshStandardMaterial,toSun,lit);
+  for(const m of [bunker.shaft,bunker.yard,...bunker.leaves]) buried(skin(m.material as THREE.MeshStandardMaterial,"bunker",CAST),toSun,lit);
+  buried(skin(bunker.ground.material as THREE.MeshStandardMaterial,"plain",PLAIN),toSun,lit);
   const steelwork="float rust=smoothstep(.52,.80,grime(vAt*.42,face)+.2*fbm(vAt.xy*vec2(3.,.35))); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.082,.035)*(.6+.8*vn(vAt.xy*9.+vAt.z)),rust*.42); metalnessFactor=mix(.45,.04,rust); roughnessFactor=mix(.48,.92,rust);";
-  skin(pad.material,"pad",`if(vWorld.y>=.02||up<=.5){ ${steelwork} }
-    else { // the apron: slabs with open joints, puddles left by the water system, a burn around the trench
-      vec2 q=vWorld.xz, joint=abs(fract(q/7.5)-.5); float gap=smoothstep(.488,.497,max(joint.x,joint.y)), wide=fbm(q*.055), fine=fbm(q*1.7), r=length(q*vec2(.8,1.));
-      float pool=smoothstep(.50,.62,wide+.12*fine)*smoothstep(150.,50.,r)*(1.-heat*smoothstep(60.,18.,r));
-      diffuseColor.rgb=vec3(.27,.262,.25)*(.62+.6*fine)*(1.-.5*gap); metalnessFactor=0.; roughnessFactor=mix(.88,.07,pool); diffuseColor.rgb*=1.-.55*pool;
-      float ripple=pool>0.?vn(q*3.1+time*1.7)+vn(q*5.3-time*2.3):0.; normal=rough3(normal,mix(fine*.05-gap*.04,ripple*.004*(1.+5.*heat),pool));
-      float burn=smoothstep(46.,6.,r+22.*wide)*(.35+.65*heat); diffuseColor.rgb*=1.-.8*burn;
-    }`);
-  skin(arms.material,"arms",steelwork);
+  buried(skin(pad.material,"pad",steelwork),toSun,lit);
+  buried(skin(arms.material,"arms",steelwork),toSun,lit);
   const sky=new THREE.Mesh(new THREE.SphereGeometry(1,32,16),new THREE.ShaderMaterial({
     uniforms:u,side:THREE.BackSide,depthWrite:false,
     vertexShader:`varying vec3 dir;
@@ -250,7 +250,8 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     jets.add(mesh);
   }
 
-  // Instanced steam billows flow down the flame trench before rising into the wind.
+  // Instanced steam billows: some roll about the foot of the shaft, most of it comes up out of the mouth,
+  // and the rest is thrown out of the two flame ducts beside it.
   const count=tier.name==="low"?72:146, random=rng(932);
   const geo=new THREE.PlaneGeometry(1,1);
   geo.setAttribute("seed",new THREE.InstancedBufferAttribute(Float32Array.from({length:count*4},random),4));
@@ -258,23 +259,25 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     uniforms:u,transparent:true,depthWrite:false,
     vertexShader:`
       uniform float time,fire,lift;
-      attribute vec4 seed; varying vec2 coord; varying vec3 state; varying float near;
+      attribute vec4 seed; varying vec2 coord; varying vec4 state; varying float near;
       void main(){
         float a=seed.y*6.283185;
         float age=fract(seed.x+time*.078);
         float spread=(1.-pow(1.-age,2.))*fire;
-        vec3 center=vec3(cos(a)*spread*(35.+seed.z*35.)+age*9.,
-          3.+age*age*seed.w*31.*fire,sin(a)*spread*26.);
-        float size=(10.+age*27.)*fire;
+        float part=fract(seed.z*7.31+seed.w*3.7), late=smoothstep(.45,1.,fire), out_=step(.26,part);
+        vec3 center; float size;
+        if(part<.26){ center=vec3(cos(a)*spread*19.,1.5+age*(9.+34.*seed.w)*fire,sin(a)*spread*19.); size=(6.+age*12.)*fire; }
+        else if(part<.74){ float r=(.66+.34*seed.z)*${SHAFT}.+age*age*(26.+56.*seed.w); center=vec3(cos(a)*r+age*8.,${GROUND}.-4.+age*(5.+15.*seed.z)*late,sin(a)*r); size=(7.+age*20.)*late; }
+        else { vec2 duct=part<.87?vec2(${DUCTS[0].join(".,")}.):vec2(${DUCTS[1].join(".,")}.); center=vec3(duct.x+cos(a)*(6.+age*20.)+age*10.,${GROUND}.+2.+pow(age,.6)*(30.+26.*seed.w)*late,duct.y+sin(a)*(4.+age*16.)); size=(8.+age*25.)*late; }
         vec4 eye=modelViewMatrix*vec4(center,1.);
         eye.xy+=position.xy*size;
         coord=uv*2.-1.;
-        state=vec3(age,seed.w,seed.z); near=smoothstep(7.,34.,-eye.z);
+        state=vec4(age,seed.w,seed.z,out_); near=smoothstep(7.,34.,-eye.z);
         gl_Position=near>.02?projectionMatrix*eye:vec4(2.,2.,2.,1.);
       }`,
     fragmentShader:`#define OCT 3
       ${NOISE}${SMOKE}${BLACKBODY}
-      varying vec2 coord; varying vec3 state; varying float near; uniform float time,fire,lift;
+      varying vec2 coord; varying vec4 state; varying float near; uniform float time,fire,lift;
       void main(){
         float r=dot(coord,coord), age=state.x;
         if(r>=1.) discard;
@@ -286,8 +289,10 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         float mask=smoothstep(.04,.62,s.g*(.62+.8*n))*smoothstep(1.,.55,r)*smoothstep(0.,.06,age)*(1.-smoothstep(.61,1.,age));
         float light=smoothstep(.22,1.05,s.r*.8+(n-.5)*.75+.12+coord.y*.26+coord.x*.16), rim=(1.-s.g)*max(0.,coord.x+.64*coord.y);
         vec3 c=mix(vec3(.105,.118,.145),vec3(.86,.78,.69),light)+vec3(.88,.62,.4)*rim*.55;
+        // down in the shaft there is no daylight on it, only the engines
+        c*=mix(.16,1.,state.w);
         // the fire inside shows while a cloud is young and close
-        c+=blackbody(1500.+700.*s.b)*(.38+s.b)*.98*exp(-age*5.2-lift*.038);
+        c+=blackbody(1500.+700.*s.b)*(.38+s.b)*mix(1.25,.62,state.w)*exp(-age*mix(2.6,5.2,state.w)-lift*.022);
         gl_FragColor=vec4(c,mask*.86*fire*near);
         ${tone}
       }`,
@@ -351,26 +356,34 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   };
   const nozzle=new THREE.Vector3(), trail=new THREE.Vector3(), sunAt=new THREE.Vector3(.18,.093,-1).normalize();
 
-  // Wide on the pad; among the engines as they light; back out for the climb; down the side of the
-  // stack as the ground drops away; then alongside to the edge of space.
-  const CUTS=[.062,.118,.212,.415,.525];
+  // An arm's length from the skin; among the engines as they light; up the shaft after it; from the plain as the
+  // nose comes out of the ground; down its side as the bunker drops away; then alongside to the edge of space.
+  const CUTS=[.062,.118,.212,.315,.415,.525];
   let view=-1;
   const rail=new Rail([
-    {p:0,pos:[32,2.4,94],at:[-5,38,0],fov:53},
-    {p:.0619,pos:[26,2.2,90],at:[-4.5,37.5,0],fov:55},
     // an arm's length from the frozen skin
     {p:.062,pos:[-1.2,34.2,13.2],at:[-1.9,35.6,0],fov:40,roll:-.03},
     {p:.1179,pos:[-.2,36.6,12.4],at:[-2.1,36.4,0],fov:40,roll:.02},
-    {p:.118,pos:[16.5,12.5,23],at:[-.6,10.4,0],fov:37},
-    {p:.2119,pos:[12.2,10.4,18.5],at:[-.2,9.4,0],fov:44,roll:.012},
-    {p:.212,pos:[19,2.4,86],at:[-4,36,0],fov:57},
-    {p:.30,pos:[14,-2,87],at:[-3,34,0],fov:57},
-    {p:.4149,pos:[7,-20,88],at:[-2,29,0],fov:55},
+    {p:.118,pos:[13.4,12.5,18.2],at:[-.6,10.4,0],fov:46},
+    {p:.2119,pos:[11.6,10.4,16.6],at:[-.2,9.4,0],fov:49,roll:.012},
+    {p:.212,pos:[14.6,27,14.6],at:[-3.4,60,-3],fov:66,roll:.03},
+    {p:.3149,pos:[14.2,30,14.0],at:[-3.0,69,-3],fov:70,roll:-.01},
+    {p:.315,pos:[62,GROUND+11,88],at:[-2,GROUND+15,0],fov:43},
+    {p:.4149,pos:[53,GROUND+9,92],at:[0,GROUND+27,0],fov:45},
     {p:.415,pos:[7.6,66,10.5],at:[-1.5,8,-3],fov:57,roll:-.06},
     {p:.5249,pos:[9.6,69,8.4],at:[-3,10,-5],fov:62,roll:.05},
     {p:.525,pos:[-13,-27,95],at:[0,27,0],fov:51},
     {p:.76,pos:[-29,-60,117],at:[1,21,0],fov:44,roll:.025},
     {p:1,pos:[-52,-152,223],at:[5,17,0],fov:33,roll:.11},
+  ]);
+  // Out of the sky, over the plain as the doors part, over the edge and down beside the ship. In screen heights of scroll.
+  const LANDED=110+.062*270, entry=new Rail([
+    {p:0,pos:[52,GROUND+15,104],at:[8,GROUND+82,22],fov:52},
+    {p:34,pos:[47,GROUND+19,92],at:[2,GROUND+4,0],fov:46},
+    {p:62,pos:[25,GROUND+39,50],at:[0,GROUND-8,0],fov:47},
+    {p:86,pos:[10,GROUND+27,25],at:[-1.6,GROUND-22,-1],fov:54},
+    {p:106,pos:[13,GROUND-3,16.5],at:[-3,56,-1],fov:60},
+    {p:LANDED,pos:[14.6,55,14.8],at:[-3,43,-1],fov:62},
   ]);
   grade.movers=[{body:rocket,r:90}];
   grade.reach=2.6;
@@ -419,11 +432,11 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         hullHeard=far;
         u.time.value=t; u.uOut.value=1; u.lift.value=400; u.uDrift.value=far*.05;
         const high=altitude(far,u.uUp.value); u.uBlue.value=high.blue; u.uHeight.value=high.height;
-        for(const o of [pad,arms,distance,lamps,steam,burst,lines.mesh,flakes,vents,wake.column,wake.deck,wake.cone,jets]) o.visible=false;
+        for(const o of [bunker.group,pad,arms,distance,lamps,steam,burst,lines.mesh,flakes,vents,wake.column,wake.deck,wake.cone,jets]) o.visible=false;
         rocket.position.set(0,0,0); rocket.rotation.z=0; gloss(.04,.34);
         const burning=1-ramp(far,STAGING.cutoff-.012,STAGING.cutoff+.018), second=ramp(far,STAGING.relight,STAGING.relight+.05);
         onHull(far,t,cam,lower,Math.max(burning,.6*second));
-        key.position.set(48,64,56); key.color.setRGB(1,.93,.83); key.intensity=4.2;
+        key.target.position.set(0,30,0); key.position.set(48,64,56); key.color.setRGB(1,.93,.83); key.intensity=4.2;
         heat.value=.4; frost.value=0;
         burn.uGo.value=burning*(.92+.08*Math.sin(t*37)); burn.fire.visible=burn.veil.visible=burning>.01;
         burn.uPuff.value=Math.min(1,Math.max(0,(far-STAGING.part)/.16)); burn.gas.visible=shot===11&&burn.uPuff.value>0&&burn.uPuff.value<1;
@@ -443,7 +456,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         heard=p;
         return;
       }
-      if(u.uOut.value){ u.uOut.value=0; gloss(.35,1); lower.position.set(0,0,0); lower.rotation.set(0,0,0); cam.up.set(0,1,0); key.position.copy(daylight); key.color.copy(daycolor); key.intensity=4.1; (grade.u.uGain!.value as THREE.Color).setRGB(1,1,1); }
+      if(u.uOut.value){ u.uOut.value=0; gloss(.35,1); lower.position.set(0,0,0); lower.rotation.set(0,0,0); cam.up.set(0,1,0); key.target.position.copy(HOLD); key.position.copy(daylight); key.color.copy(daycolor); key.intensity=4.1; (grade.u.uGain!.value as THREE.Color).setRGB(1,1,1); }
       burn.fire.visible=burn.veil.visible=burn.gas.visible=next.fire.visible=next.veil.visible=false; nextLight.intensity=0;
       if(passes(heard,p,.119)) cue("ignite",.7,-.2);
       if(passes(heard,p,.143)) cue("ignite",1,.2);
@@ -470,7 +483,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       steam.visible=fire>0 && lift<185;
       // close to the engines each billow covers most of the picture, so fewer are enough
       steam.count=view===2&&tier.name!=="high"?Math.round(count*.34):count;
-      pad.visible=distance.visible=lamps.visible=arms.visible=lift<205;
+      bunker.group.visible=pad.visible=distance.visible=lamps.visible=arms.visible=lift<205;
       // The skirt stays black and hot; the frost is gone before the tower clears.
       heat.value=ramp(p,.09,.24)*(1-.55*ramp(p,.7,1));
       frost.value=1-ramp(p,.10,.30);
@@ -483,11 +496,17 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       lines.list.forEach((r,i)=>{ends(i);r.a.copy(from);r.b.copy(plug);r.held=1-ramp(p,.03+i*.012,.04+i*.012);});
       if(lines.mesh.visible) lines.step(dt,wind);
       const load=fire*(1-.8*ramp(p,.3,.62)), s=shake(t,load*(view===2?1.5:1),.0075);
-      rail.apply(cam,p,s);
-      // we were looking up after the drone: come down the ship from its nose to the pad
-      if(reveal<1){ const k=1-ramp(reveal,.12,1); cam.rotateX((.345+.24*Math.max(0,1-cam.aspect))*k); cam.rotateY(.035*k); }
+      const vh=reveal*110+p*270;
+      if(p<CUTS[0]!) entry.apply(cam,vh,s); else rail.apply(cam,p,s);
+      bunker.open(ramp(vh,20,58));
       punch(cam,3.2*window4(p,.14,.18,.24,.38),s.roll);
-      cam.position.y=Math.max(cam.position.y+lift,1.7);
+      // once it is out of the ground we go up with it, but never from under the plain
+      if(p>=.415) cam.position.y+=lift;
+      if(p>=.525&&cam.position.y<GROUND+7){
+        const off=Math.hypot(cam.position.x-rail.at.x,cam.position.z-rail.at.z), to=rail.at.y+lift;
+        cam.rotateX(Math.atan2(to-GROUND-7,off)-Math.atan2(to-cam.position.y,off));
+        cam.position.y=GROUND+7;
+      }
       cam.updateMatrixWorld();
       grade.haze(0,cam,nozzle.set(0,rocket.position.y-9,0),[9,fire*2.2]);
       grade.haze(1,cam,trail.set(0,Math.max(4,rocket.position.y-27),0),[17,fire*2]);
