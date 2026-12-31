@@ -13,15 +13,17 @@ Each chapter scrolled from 5% to 95% in 12 seconds (`qa/moving.cjs`). This is th
 | Chapter | Intel native fps | p95 ms | Worst ms | Intel adaptive fps | p95 ms | Worst ms | Picture size a side at the end | RTX high native fps | p95 ms | Worst ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Homestead | 52.2 | 33.3 | 34 | 59.0 | 16.9 | 34 | 100% | 60.0 | 16.8 | 17 |
-| The Pursuit | 43.6 | 33.4 | 34 | 58.1 | 17.0 | 50 | 81% | 59.1 | 16.9 | 183 |
+| The Pursuit | 43.6 | 33.4 | 34 | 58.1 | 17.0 | 50 | 81% | 60.0 | 16.9 | 18 |
 | Liftoff | 57.3 | 17.3 | 34 | 59.2 | 16.9 | 33 | 100% | 60.0 | 16.9 | 17 |
 | Endurance | 60.0 | 16.9 | 18 | 60.0 | 16.9 | 17 | 100% | 60.0 | 16.9 | 17 |
 | Saturn | 60.0 | 16.8 | 17 | 60.0 | 16.8 | 17 | 100% | 60.0 | 16.9 | 17 |
 | The Crossing | 60.0 | 16.9 | 17 | 60.0 | 17.0 | 17 | 100% | 60.0 | 16.9 | 17 |
-| Miller’s Planet | 57.3 | 17.2 | 34 | 58.8 | 16.9 | 34 | 100% | 58.2 | 16.8 | 250 |
+| Miller’s Planet | 57.3 | 17.2 | 34 | 58.8 | 16.9 | 34 | 100% | 60.0 | 16.8 | 17 |
 | Mann’s Planet | 57.8 | 17.1 | 33 | 58.3 | 17.0 | 34 | 100% | 60.0 | 16.9 | 17 |
 | Gargantua | 51.4 | 33.4 | 100 | 57.4 | 17.0 | 67 | 90% | 60.0 | 16.9 | 17 |
 | The Tesseract and Home | 60.0 | 16.9 | 17 | 60.0 | 16.8 | 18 | 100% | 60.0 | 16.9 | 17 |
+
+The RTX figures for The Pursuit and Miller’s Planet are from after a fix. In the first run each froze once, for 183 and 250 ms, and one cold test on Miller’s Planet froze for about 3 seconds. The scenes asked for a shadow setting this version of three.js replaces at the first frame, so shaders were built twice and those of hidden objects only when they first appeared. They are now built once, while loading. Pictures are identical. The other figures are from just before that fix.
 
 ### At fixed positions
 
