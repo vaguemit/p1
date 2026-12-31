@@ -32,7 +32,7 @@ const BEHIND = new Rail([
 ]);
 
 /** The one bell under the stage. Its walls are the first thing to glow and the last to go dark. */
-const BELL: Nozzles = { at: [[0,0,-13.9]], half: [1.34,1.34], long: 46, wide: 5.2, deep: 2.9, plate: .8, hot: 0xffdcb0, cool: 0x7a93d6, power: .8, light: [60,240] };
+export const BELL: Nozzles = { at: [[0,0,-13.9]], half: [1.34,1.34], long: 46, wide: 5.2, deep: 2.9, plate: .8, hot: 0xffdcb0, cool: 0x7a93d6, power: .8, light: [60,240] };
 
 /** The top of the rocket seen in the liftoff: tank, open skirt with one bell, and the adapter. */
 function upperStage(tier: Tier) {
