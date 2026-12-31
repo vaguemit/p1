@@ -4,17 +4,20 @@ import type { ActFactory } from "@/stage/types";
 import { cue, passes } from "@/stage/cues";
 import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects";
 import { loadRanger } from "./ranger";
+import { walker } from "./walker";
 import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
 
 const SKY = /* glsl */ `
   uniform float uT, uUp; uniform vec3 uSun;
-  vec3 mist(vec3 d){ float s = pow(.5 + .5 * dot(normalize(vec3(d.x, 0., d.z) + 1e-5), normalize(vec3(uSun.x, 0., uSun.z))), 4.); return mix(vec3(.30,.37,.45), vec3(.80,.76,.70), s * .8); }
+  vec3 mist(vec3 d){ float s = pow(.5 + .5 * dot(normalize(vec3(d.x, 0., d.z) + 1e-5), normalize(vec3(uSun.x, 0., uSun.z))), 4.); return mix(vec3(.42,.47,.51), vec3(.84,.79,.75), s * .8); }
   vec3 skyCol(vec3 d){ float y = max(d.y, 0.); vec2 q = d.xz / (y + .2); float n = fbm(q * .9 + uT * .006), m = fbm(q * 2.6 + n * 1.6 - uT * .009);
     vec3 c = mix(mist(d), vec3(.13,.18,.25), 1. - exp(-y * 3.)); c = mix(c, mix(vec3(.17,.21,.27), vec3(.62,.66,.70), m), smoothstep(.35, .72, n) * smoothstep(0., .2, y) * .8);
     c += vec3(1.,.88,.70) * pow(max(dot(d, uSun), 0.), 40.) * .7; return mix(c, vec3(.002,.004,.010), uUp); }`;
 
 /** Cuts: a skid breaking the ice, back out for the text, frost coming off the hull, and the climb. */
 const CUTS = [0.336, 0.392, 0.748, 0.806] as const;
+/** Until here we look down on the glacier from far above, and the ship is a mark crossing it. */
+const HIGH = 0.13;
 
 export const createIce: ActFactory = (canvas, tier) => {
   const renderer = makeRenderer(canvas, tier);
@@ -70,14 +73,23 @@ export const createIce: ActFactory = (canvas, tier) => {
           n = normalize(n + vec3(h0 - hx, 0., h0 - hz) * ${bump.toFixed(1)} * near);
         }
         float snow = smoothstep(.62, .93, n.y + (fbm(vW.xz * .03) - .5) * .45 + (rock - .4) * .3);
-        vec3 ice = mix(vec3(.055,.10,.14), vec3(.30,.44,.52), smoothstep(.12, .62, rock + (h0 - .5) * .3 * near)); vec3 alb = mix(ice, vec3(.74,.78,.82), snow);
+        // round the landing place the wind has kept old ice bare: grey as stone, and split
+        float bare = smoothstep(130., 40., length(vW.xz) + 60. * (fbm(vW.xz * .017 + 5.) - .5));
+        snow *= 1. - bare * mix(.55, .97, smoothstep(.28, .60, vn(vW.xz * .11 + 3.) * .7 + rock * .3));
+        vec3 ice = mix(mix(vec3(.055,.10,.14), vec3(.30,.44,.52), smoothstep(.12, .62, rock + (h0 - .5) * .3 * near)), mix(vec3(.040,.047,.053), vec3(.215,.235,.245), smoothstep(.22, .78, vn(vW.xz * .6) * .55 + h0 * .5)), bare * .85); vec3 alb = mix(ice, vec3(.74,.78,.82), snow);
         // Below the bare patches the cracks lie at four depths and slide past each other as you move.
-        if (close > 0. && snow < .98) { vec3 in_ = refract(V, n, 1. / 1.31); vec2 s = in_.xz / max(-in_.y, .3); float v = 0.; for (int i = 0; i < 4; i++) { float d = .05 + .16 * float(i); v += veins(vW.xz * 1.3 + s * d) * exp(-d * 3.2); } ice += vec3(.20,.36,.44) * v * close; alb = mix(ice, vec3(.74,.78,.82), snow); }
+        if (close > 0. && snow < .98) { vec3 in_ = refract(V, n, 1. / 1.31); vec2 s = in_.xz / max(-in_.y, .3); float v = 0.; for (int i = 0; i < 4; i++) { float d = .05 + .16 * float(i); v += veins(vW.xz * 1.3 + s * d) * exp(-d * 3.2); } ice += vec3(.20,.36,.44) * v * close * (1. - .8 * bare); alb = mix(ice, vec3(.74,.78,.82), snow); }
         float nl = max(dot(n, uSun), 0.) * bed; vec3 S = vec3(1.25,1.08,.88), A = vec3(.27,.35,.46);
         // Light sinks into snow and ice and comes out further on: blue travels furthest, so shadow edges turn blue.
         vec3 spread = mix(vec3(.10,.22,.34), vec3(.16,.42,.58), 1. - snow), soft = max((dot(n, uSun) + spread) / (1. + spread), 0.); soft = mix(vec3(nl), soft * soft * mix(1., bed, .6), .72);
-        vec3 c = alb * (S * soft + A * (.6 + .4 * n.y)); c += vec3(.030,.105,.140) * pow(max(dot(V, uSun), 0.), 3.) * (1. - max(n.y, 0.) * .7) * (.4 + .6 * (1. - snow)); vec3 h = normalize(uSun - V); c += (1. - snow) * S * pow(max(dot(n, h), 0.), 70.) * .7 + mist(reflect(V, n)) * (1. - snow) * .16 * pow(1. - max(dot(n, -V), 0.), 3.);
+        vec3 c = alb * (S * soft + A * (.6 + .4 * n.y)); c += vec3(.030,.105,.140) * pow(max(dot(V, uSun), 0.), 3.) * (1. - max(n.y, 0.) * .7) * (.4 + .6 * (1. - snow)); vec3 h = normalize(uSun - V); c += (1. - snow) * (1. - .93 * bare) * S * pow(max(dot(n, h), 0.), 70.) * .7 + mist(reflect(V, n)) * (1. - snow) * (1. - .8 * bare) * .16 * pow(1. - max(dot(n, -V), 0.), 3.);
         float far_ = smoothstep(7., 13., dist); c += snow * near * (step(.985, h21(floor(vW.xz * 26.))) * far_ + step(.988, h21(floor(vW.xz * 110.))) * (1. - far_) * 1.4 * smoothstep(2.4, 4.6, dist)) * pow(max(dot(n, h), 0.), 12.) * 1.2;
+        if (bare > .01) { // weathered like stone: gritty, dusted in the hollows, and split along straight breaks
+          float grit = vn(vW.xz * 7.) * .6 + vn(vW.xz * 17.) * .4; c *= mix(1., .62 + .76 * grit, bare * smoothstep(.12, .02, px)); c = mix(c, vec3(.50,.52,.53) * (S * soft + A * .7), bare * smoothstep(.56, .74, vn(vW.xz * 1.7 + 4.) * .5 + h0 * .2 + grit * .3) * .42);
+          if (dist < 70.) { vec2 g = vW.xz * .19 + .18 * vec2(vn(vW.xz * .6), vn(vW.xz * .6 + 8.)), id = floor(g), fr = g - id; float d1 = 9., d2 = 9.;
+          for (int y = -1; y < 2; y++) for (int x = -1; x < 2; x++) { vec2 o = vec2(float(x), float(y)); vec2 v = o + vec2(h21(id + o), h21(id + o + 47.)) - fr; float d = dot(v, v); if (d < d1) { d2 = d1; d1 = d; } else d2 = min(d2, d); }
+          float split = (sqrt(d2) - sqrt(d1)) / .19, some = smoothstep(.36, .58, vn(vW.xz * .16 + 21.));
+          c *= 1. - .85 * bare * some * smoothstep(.10 + px * 2., .02, split) * smoothstep(1.2, .3, px); } }
         // Angular faults propagate through the surface as the skids take weight.
         if (uFracture > 0. && dot(vW.xz,vW.xz) < 36.) {
           vec2 a = vW.xz - uPads[0], b = vW.xz - uPads[1];
@@ -129,7 +141,8 @@ export const createIce: ActFactory = (canvas, tier) => {
     new THREE.MeshStandardMaterial({ color: 0xaac6d4, roughness: 0.31, flatShading: true }),
     tier.name === "low" ? 28 : 96);
   const chip = new THREE.Object3D();
-  let lastAge = -1, take = -1;
+  let lastAge = -1, take = -1, friend: ReturnType<typeof walker> | null = null;
+  const start = new THREE.Vector2(3.4, 9.6);
   const seeds = Array.from({ length: chips.count }, () => [r() * Math.PI * 2, 0.4 + r(), 0.012 + 0.075 * Math.pow(r(), 3)] as const);
   chips.frustumCulled = false;
   scene.add(chips);
@@ -177,19 +190,19 @@ export const createIce: ActFactory = (canvas, tier) => {
     { p: 0.2, pos: [9.5, 2.4, 17.8], at: [-8, 28, -150], fov: 38 },
     { p: 0.27, pos: [12, 2.5, 18.2], at: [20, 13, -58], fov: 39 },
     { p: CUTS[0], pos: [13.4, 2.5, 18.4], at: [4, 3.4, -8], fov: 38 },
-    { p: CUTS[0] + 0.0001, pos: [-5.0, 0.62, 5.3], at: [-1.9, 0.75, 1.7], fov: 38 },
+    { p: CUTS[0] + .0001, pos: [-5.0, 0.62, 5.3], at: [-1.9, 0.75, 1.7], fov: 38 },
     { p: CUTS[1], pos: [-5.5, 0.5, 4.5], at: [-1.95, 0.5, 1.9], fov: 33 },
-    { p: CUTS[1] + 0.0001, pos: [13, 2.4, 18.4], at: [0, 1.7, 0.2], fov: 37 },
+    { p: CUTS[1] + .0001, pos: [13, 2.4, 18.4], at: [0, 1.7, 0.2], fov: 37 },
     { p: 0.52, pos: [7.5, 1.9, 17.5], at: [0.3, 1.6, 1], fov: 37 },
     { p: 0.62, pos: [-8, 1.9, 16.5], at: [0, 1.7, 1], fov: 38 },
     { p: CUTS[2], pos: [-11.5, 2.1, 16], at: [0, 1.9, 0.6], fov: 38 },
-    { p: CUTS[2] + 0.0001, pos: [-5.6, 1.25, 5.8], at: [-0.7, 1.55, 0.6], fov: 34 },
+    { p: CUTS[2] + .0001, pos: [-5.6, 1.25, 5.8], at: [-0.7, 1.55, 0.6], fov: 34 },
     { p: CUTS[3], pos: [-6.1, 0.95, 4.6], at: [-0.9, 1.45, 0.2], fov: 34 },
-    { p: CUTS[3] + 0.0001, pos: [-13, 2.2, 16], at: [0, 2.2, 0], fov: 38 },
+    { p: CUTS[3] + .0001, pos: [-13, 2.2, 16], at: [0, 2.2, 0], fov: 38 },
     { p: 0.88, pos: [-15, 2.4, 20], at: [0, 9, -6], fov: 42 },
     { p: 1.0, pos: [-15, 3, 22], at: [6, 120, -90], fov: 40 },
   ]);
-  const shift = steps([[0, 0], [CUTS[1], 0], [CUTS[1] + 0.0001, 0.16], [CUTS[2], 0.16], [CUTS[2] + 0.0001, 0], [1, 0]]);
+  const shift = steps([[0, 0], [CUTS[1], 0], [CUTS[1] + .0001, 0.16], [CUTS[2], 0.16], [CUTS[2] + .0001, 0], [1, 0]]);
 
   grade.movers = [{ body: ship, r: 8 }];
   // The environment depends only on the initial sky. Build its filtered
@@ -216,18 +229,18 @@ export const createIce: ActFactory = (canvas, tier) => {
           float rime = smoothstep(0., .22, reach_); float damp_ = smoothstep(-.12, .02, reach_) * (1. - rime);
           diffuseColor.rgb = mix(diffuseColor.rgb * (1. - .3 * damp_), vec3(.78,.86,.94) * (.72 + .4 * fine), rime * .66);
           roughnessFactor = mix(mix(roughnessFactor, .12, damp_), .62, rime); metalnessFactor *= 1. - rime; normal = rough3(normal, rime * (.006 * fine + .010 * fern));
-          totalEmissiveRadiance += vec3(.9,1.,1.1) * rime * step(.992, h21(floor(vAt.xz * 90. + vAt.y * 70.))) * .7 * pow(max(dot(normal, normalize(vViewPosition)), 0.), 6.);` }), loadSmoke(), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
+          totalEmissiveRadiance += vec3(.9,1.,1.1) * rime * step(.992, h21(floor(vAt.xz * 90. + vAt.y * 70.))) * .7 * pow(max(dot(normal, normalize(vViewPosition)), 0.), 6.);` }), loadSmoke(), loadLocal("tars", "companion"), loadShatter(u, `#define OCT 3\n${NOISE}${SKY}`, `
         vec3 V = normalize(vW - cameraPosition), n = normalize(vN); if (dot(n, V) > 0.) n = -n;
         float crack = pow(1. - abs(vn(vL.xz * 5. + vK) * 2. - 1.), 8.), top = smoothstep(.02, .06, vL.y) * step(.5, vN.y), frosty = fbm(vL.xz * 9. + vK);
         vec3 S = vec3(1.25,1.08,.88), A = vec3(.27,.35,.46), wrap = max((dot(n, uSun) + vec3(.3,.6,.8)) / vec3(1.3,1.6,1.8), 0.);
-        vec3 alb = mix(vec3(.20,.42,.52), vec3(.72,.78,.83), clamp(top * (.5 + .7 * frosty) + crack * .5, 0., 1.));
+        vec3 alb = mix(vec3(.13,.235,.29), vec3(.72,.78,.83), clamp(top * (.5 + .7 * frosty) + crack * .5, 0., 1.));
         // light entering the far side of a thin piece leaves through this one, blue
         vec3 c = alb * (S * wrap * wrap + A * (.6 + .4 * n.y)) + vec3(.10,.30,.38) * pow(max(dot(V, uSun), 0.), 2.) * (1. - top);
         float F = .03 + .97 * pow(1. - max(dot(n, -V), 0.), 5.); c = mix(c, skyCol(reflect(V, n) * vec3(1., sign(reflect(V, n).y), 1.)), F * .7);
         c += S * pow(max(dot(n, normalize(uSun - V)), 0.), 160.) * 2.2; gl_FragColor = vec4(c, 1.);`)]);
       mapNoise(scene);
       grade.prepare(scene, cam);
-      const [[terrain, { model: craft }, smoke, sheet]] = await Promise.all([assets, prepareLight(), readyNoise(renderer)]);
+      const [[terrain, { model: craft }, smoke, robot, sheet]] = await Promise.all([assets, prepareLight(), readyNoise(renderer)]);
       u.tSmoke.value = smoke;
       sheets = sheet;
       for (const [i, q] of pads.entries()) {
@@ -291,6 +304,11 @@ export const createIce: ActFactory = (canvas, tier) => {
       land.position.y = -FLOOR;
       craftBody = craft;
       ship.add(craft);
+      if (robot) {
+        friend = walker(robot.model);
+        eachMesh(friend.root, (m, mat) => { m.castShadow = m.receiveShadow = tier.name === "high"; if (mat.name === "slab") { mat.metalness = 0.45; mat.envMapIntensity = 1.3; } });
+        scene.add(friend.root);
+      }
       const cone = new THREE.CylinderGeometry(0.3, 0.1, 3.8, 20, 1, true);
       cone.translate(0, -1.9, 0);
       for (const [x, z] of [[-1.25, -3.9], [1.25, -3.9], [-0.95, 2.4], [0.95, 2.4]] as const) {
@@ -323,7 +341,7 @@ export const createIce: ActFactory = (canvas, tier) => {
       if (passes(heard, p, 0.362)) cue("crack", 0.5, 0.3);
       if (passes(heard, p, 0.785)) cue("crack", 0.35, 0.1);
       heard = p;
-      const next = CUTS.filter((c) => p > c).length;
+      const next = p < HIGH ? -2 : CUTS.filter((c) => p > c).length;
       if (next !== take) {
         take = next;
         grade.cut();
@@ -395,6 +413,18 @@ export const createIce: ActFactory = (canvas, tier) => {
       u.uUp.value = ramp(p, 0.93, 0.99);
       const d = drift(t, 0.0022), q = u.uBlow.value * 0.00035;
       rail.apply(cam, p, { x: d.x - pointer.x * 0.018 + q * Math.sin(t * 27), y: d.y - pointer.y * 0.01 + q * Math.sin(t * 33 + 1) });
+      if (friend) {
+        // it goes ahead over the ice while the ship cools, and is back aboard before the engines light
+        friend.root.visible = take === 2;
+        if (friend.root.visible) friend.pose(start, -2.55, 6.2 * ramp(p, CUTS[1], CUTS[2]), 0);
+      }
+      if (take === -2) {
+        const e = p / HIGH, tall = clamp((1 - cam.aspect) / 0.5);
+        cam.position.set(ship.position.x + lerp(-150, -60, e), ship.position.y + lerp(330, 270, e) * (1 + .3 * tall), ship.position.z + lerp(330, 300, e));
+        cam.lookAt(a.set(ship.position.x + lerp(-50, 30, e), 0, ship.position.z - lerp(40, 70, e)));
+        cam.rotateZ(-.05);
+        cam.updateMatrixWorld();
+      }
       // touchdown and lift-off reach the camera through the ground
       const thud = window4(p, 0.335, 0.348, 0.35, 0.39) * 0.8 + window4(p, 0.79, 0.82, 0.85, 0.92), s = shake(t, thud, 0.004);
       cam.rotateY(s.x);
