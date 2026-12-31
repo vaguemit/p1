@@ -39,7 +39,7 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "water", label: "Miller’s Planet", vh: 1020 },
   { id: "ice", label: "Mann’s Planet", vh: 440 },
   { id: "blackhole", label: "Gargantua", vh: 340 },
-  { id: "tesseract", label: "Tesseract", vh: 700 },
+  { id: "tesseract", label: "The Tesseract", vh: 700 },
 ];
 
 /** The three points in the bedroom, and where on the scroll the camera rests at each. */
