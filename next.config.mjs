@@ -65,6 +65,12 @@ const nextConfig = {
           },
         ],
       },
+      {
+        // Models, light and pictures: a phone keeps them for an hour without asking, then for a week shows
+        // what it has while it checks for a newer one. Asking first held up every chapter on a slow connection.
+        source: "/:folder(models|light|img|music|wasm)/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=3600, stale-while-revalidate=604800" }],
+      },
     ];
   },
 };
