@@ -1,7 +1,7 @@
 /** The ring station, on its own light transparent canvas in front of the black hole. */
 import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
-import { clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, ramp, retire, rng, warmUp } from "./kit";
+import { clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, ramp, retire, rng, warmUp, window4 } from "./kit";
 
 /** Scroll marks of the fall: leaves its orbit, crosses the edge of the shadow, is gone. */
 export const FALL = { from: 0.355, edge: 0.665, gone: 0.72 };
@@ -18,10 +18,10 @@ export const createStation: ActFactory = (canvas, tier) => {
   // the disk is the only light out here: warm from the hole's side, almost nothing from ours
   const disk = new THREE.DirectionalLight(0xffce96, 3.2);
   const low = new THREE.DirectionalLight(0xff7a3a, 0.8);
-  const stars = new THREE.DirectionalLight(0x7f9ccc, 0.35);
+  const stars = new THREE.DirectionalLight(0x7f9ccc, 0.14);
   low.position.set(0.4, -1, -0.6);
   stars.position.set(-0.5, 0.6, 1);
-  scene.add(disk, low, stars, new THREE.AmbientLight(0x23304a, 0.35));
+  scene.add(disk, low, stars, new THREE.AmbientLight(0x23304a, 0.14));
   // rig places the ship; tide stretches it along the line to the hole; craft holds its attitude
   const rig = new THREE.Group(), tide = new THREE.Group(), untwist = new THREE.Group(), craft = new THREE.Group();
   scene.add(rig);
@@ -31,7 +31,7 @@ export const createStation: ActFactory = (canvas, tier) => {
   const TAN = Math.tan((16 * Math.PI) / 180);
   /** Where the ship is, in half-frame heights. d runs 0..1 from orbit to the edge of the shadow. */
   const route = (arc: number, d: number, narrow: number, out: THREE.Vector2) => {
-    const x0 = (-.91 + 1.32 * arc) * narrow, y0 = .077 + .155 + .326 * Math.sin(arc * Math.PI) + .09 * arc;
+    const x0 = (-.62 + 1.03 * arc) * narrow, y0 = .077 + .155 + .326 * Math.sin(arc * Math.PI) + .09 * arc - .20 * (1 - ramp(arc, 0, .30));
     if (d <= 0) return out.set(x0, y0);
     // One inward swing over the top of the hole. It stays outside the shadow until the end, then drops in once.
     const dx = x0 - HOLE.x, dy = y0 - HOLE.y, r0 = Math.hypot(dx, dy);
@@ -90,6 +90,7 @@ export const createStation: ActFactory = (canvas, tier) => {
       band.position.z = -6;
       s.add(band);
       await lightFrom(renderer, scene, s, 0.03);
+      scene.environmentIntensity = 0.26;
       band.geometry.dispose();
       retire(renderer, band.material as THREE.Material);
       renderer.compile(scene, cam);
@@ -112,7 +113,9 @@ export const createStation: ActFactory = (canvas, tier) => {
       route(arc, d, narrow, at);
       const rx = at.x - HOLE.x, ry = at.y - HOLE.y;
       // Still a readable ship at the edge; only past it does it dwindle to nothing.
-      const radius = lerp(.46 - .31 * arc, .062, ramp(d, .1, 1)) * (1 - .93 * inside) * narrow;
+      // It comes to us as a speck against the disk, passes close with the light behind it, and is drawn away.
+      const near = window4(p, .035, .16, .20, .36);
+      const radius = lerp(.026 + .33 * near + .124 * ramp(p, .16, .36), .062, ramp(d, .1, 1)) * (1 - .93 * inside) * narrow;
       const z = 17.84 / (TAN * Math.max(radius, .003));
       const frame = z * TAN;
       rig.position.set(at.x * frame, at.y * frame, -z);
@@ -126,7 +129,7 @@ export const createStation: ActFactory = (canvas, tier) => {
       // Light climbing out of the well reddens and fades: a silhouette, then nothing.
       const sink = ramp(d, .62, 1);
       disk.color.copy(warm).lerp(red, sink);
-      disk.position.set(-rx * 2, -ry * 2 - .1, -.7 + .5 * d);
+      disk.position.set(-rx * 2, -ry * 2 - .1, lerp(-2.6, -.2, d));
       renderer.toneMappingExposure = (1 - .55 * sink) * (1 - inside);
       rig.visible = p < FALL.gone;
 
