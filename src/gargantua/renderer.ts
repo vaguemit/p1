@@ -5,8 +5,8 @@ import {
   bloomVertexShader,
   brightPassShader,
   blurShader,
-  combineShader,
 } from "@/shaders/postprocess/bloom.glsl";
+import { combineShader } from "./bloom";
 import {
   reprojectionVertexShader,
   reprojectionFragmentShader,

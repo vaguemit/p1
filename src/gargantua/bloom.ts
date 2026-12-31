@@ -14,9 +14,24 @@ import {
   bloomVertexShader,
   brightPassShader,
   blurShader,
-  combineShader,
+  combineShader as plainCombineShader,
 } from "@/shaders/postprocess/bloom.glsl";
 import { createQuadBuffer, takeProgram } from "@/utils/webgl-utils";
+
+/**
+ * While the picture is drawn smaller than its texture, the space beside it holds what is left of an earlier, larger
+ * frame. Stretching the picture to the screen must not reach over into that, or a bright line runs along the edge.
+ */
+export const combineShader = plainCombineShader
+  .replace("uniform float u_bloomIntensity;", "uniform float u_bloomIntensity;\n  uniform vec2 u_textureScale;")
+  .replace("texture(u_sceneTexture, v_texCoord)", "texture(u_sceneTexture, inside())")
+  .replace("  void main() {", `  vec2 inside() {
+    if (u_textureScale.x < 0.01 || u_textureScale.x > 0.999) return v_texCoord;
+    vec2 size = vec2(textureSize(u_sceneTexture, 0));
+    return min(v_texCoord, (floor(size * u_textureScale) - 1.5) / size);
+  }
+
+  void main() {`);
 
 /**
  * Bloom configuration
