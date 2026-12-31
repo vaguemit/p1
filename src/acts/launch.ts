@@ -1,9 +1,11 @@
 /** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
 import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
-import { REVEAL, STAGING, hullTime, liftTime, type ActFactory } from "@/stage/types";
+import { COAST, REVEAL, SECOND, STAGING, coastTime, hullTime, liftTime, type ActFactory } from "@/stage/types";
 import { assembly } from "./parts";
-import { BELOW, altitude, collar, exhaust, flash, lettering, onHull, stringers } from "./staging";
+import { BELOW, altitude, beside, collar, cone, exhaust, flash, foot, lettering, onHull, stringers } from "./staging";
+import { engines } from "./plume";
+import { BELL } from "./separation";
 import { ascent } from "./ascent";
 import { CAST, DUCTS, GROUND, PLAIN, SHAFT, buried, silo } from "./silo";
 import { AXLE, STERN, loadRanger } from "./ranger";
@@ -13,7 +15,7 @@ import { BLACKBODY, Ropes, SMOKE, coated, loadSmoke, punch, shake, sparks, weath
 const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, red = 0x724735;
 
-/** Two meshes that share one skin: the first stage with its collar, and everything above the joint. */
+/** Three meshes that share one skin: the first stage with its collar, the second with its cone, and the third under the Ranger. */
 function vehicle() {
   const parts = assembly(), { tube, part, build } = parts;
   const angles=[0,1,2,3].map(i=>i*Math.PI/2);
@@ -38,15 +40,16 @@ function vehicle() {
   stringers(parts);
   raceway(35.3,8.8);
   tube(0,30.3,0,4.15,14.7,0xf3f1ec);
-  tube(0,45,0,4.15,4.6,chalk,2.82);
-  tube(0,49.6,0,2.82,1.25,dark);
+  cone(parts);
+  wrap(40.9,4.1,.74);
+  for (const y of [30.3,30.66,40.8,44.83]) tube(0,y,0,4.21,.12,steel);
+  const middle=build();
+  foot(parts);
   tube(0,50.85,0,2.82,7.6,chalk);
   tube(0,58.45,0,2.82,2.6,0xcfcbc4,1.95);
   tube(0,61.05,0,1.95,.24,dark);
-  wrap(40.9,4.1,.74);
-  for (const y of [30.3,30.66,40.8,44.83]) tube(0,y,0,4.21,.12,steel);
   for(const y of [50.85,56,58.32])tube(0,y,0,2.86,.10,steel);
-  return { lower, upper: build() };
+  return { lower, middle, top: build() };
 }
 
 function facility() {
@@ -121,10 +124,10 @@ function facility() {
 export const createLaunch: ActFactory = (canvas,tier) => {
   const renderer=makeRenderer(canvas,tier), grade=new Grade(renderer,tier);
   const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(40,1,.5,1800);
-  const {lower,upper}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility(), bunker=silo(tier.name==="high");
+  const {lower,middle,top}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility(), bunker=silo(tier.name==="high");
   const word=lettering("ENDURANCE");
   word.position.y=16.8; lower.add(word);
-  rocket.add(lower,upper);
+  rocket.add(lower,middle,top);
   scene.add(rocket,pad,arms,distance,lamps,bunker.group);
   scene.fog=new THREE.Fog(0xd5c6b5,86,310);
   lower.material.fog=word.material.fog=false;
@@ -147,7 +150,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   const frost={value:1}, heat={value:0}, uGo={value:0};
   // Fuel at minus 180 freezes the damp air onto the tanks; ignition sheds it and blackens the skirt.
   const skin=(m:THREE.MeshStandardMaterial,name:string,body:string)=>weather(m,name,{frost,heat,time:u.time},body);
-  lower.material=upper.material=skin(tier.name==="low"?lower.material:coated(lower.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
+  lower.material=middle.material=top.material=skin(tier.name==="low"?lower.material:coated(lower.material,{clearcoat:.35,clearcoatRoughness:.4,anisotropy:.55}),"rocket",`
     float metal=smoothstep(.12,.2,vColor.r)*(1.-smoothstep(.45,.6,vColor.r));
     metalnessFactor=mix(.02,.88,metal); roughnessFactor=mix(.5,.36,metal);
     float ring=atan(vAt.x,vAt.z), streak=wide(vec2(ring*17.,vAt.y*.22)), fleck=stain(vAt*1.9,face);
@@ -328,11 +331,16 @@ export const createLaunch: ActFactory = (canvas,tier) => {
 
   const burn=exhaust(u);
   burn.fire.position.set(0,-7,1); burn.veil.position.set(0,-9,1); burn.gas.position.set(0,30.2,1.6);
-  lower.add(burn.fire,burn.veil); upper.add(burn.gas);
+  lower.add(burn.fire,burn.veil); middle.add(burn.gas);
   // the second engine: it lights in the open, once the empty stage is clear of it
   const next=exhaust(u,.34,1), nextLight=new THREE.PointLight(0xffb070,0,90);
   next.fire.position.set(0,24.4,.5); next.veil.position.set(0,21,.5); nextLight.position.set(0,24,1);
-  upper.add(next.fire,next.veil,nextLight);
+  middle.add(next.fire,next.veil); rocket.add(nextLight);
+  // from beside the ship the same engines are seen from the side; these fire along -Z, the rocket stands along +Y
+  const along=new THREE.Group(), second=engines({...BELL,at:[[0,0,27.4]]},u.time), third=engines({...BELL,at:[[0,0,47.4]]},u.time), parted=exhaust(u);
+  const behind=new THREE.Group(); behind.rotation.x=along.rotation.x=-Math.PI/2;
+  behind.add(second.root); along.add(third.root); parted.gas.position.set(0,49.6,0);
+  middle.add(behind); rocket.add(along,parted.gas);
   const wake=ascent(tier,u);
   scene.add(wake.column,wake.deck); rocket.add(wake.cone);
   // ---------- igniters: showers of sparks across the bells, then debris thrown out by the blast ----------
@@ -414,6 +422,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       lines.settle(wind);
       rail.apply(cam,0);
       mapNoise(scene);
+      second.warm(); third.warm();
       await grade.warm(scene,cam);
       report(1);
     },
@@ -425,38 +434,44 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       cam.updateProjectionMatrix();
     },
     frame(dt,t){
-      const out=far>0, shot=far<STAGING.part?10:far<STAGING.away?11:12;
+      const out=far>0, shot=far<STAGING.part?10:far<STAGING.away?11:far<1?12:13, coast=coastTime(far);
       if(out){
         if(shot!==view){ if(view===10&&shot===11) cue("clunk",1); grade.cut(); view=shot; }
         if(passes(hullHeard,far,STAGING.relight)) cue("ignite",.5);
+        if(passes(hullHeard,far,1+COAST*SECOND.part)) cue("clunk",1,-.1);
+        if(passes(hullHeard,far,1+COAST*SECOND.relight)) cue("ignite",.6,.1);
         hullHeard=far;
         u.time.value=t; u.uOut.value=1; u.lift.value=400; u.uDrift.value=far*.05;
         const high=altitude(far,u.uUp.value); u.uBlue.value=high.blue; u.uHeight.value=high.height;
         for(const o of [bunker.group,pad,arms,distance,lamps,steam,burst,lines.mesh,flakes,vents,wake.column,wake.deck,wake.cone,jets]) o.visible=false;
         rocket.position.set(0,0,0); rocket.rotation.z=0; gloss(.04,.34);
-        const burning=1-ramp(far,STAGING.cutoff-.012,STAGING.cutoff+.018), second=ramp(far,STAGING.relight,STAGING.relight+.05);
-        onHull(far,t,cam,lower,Math.max(burning,.6*second));
+        const burning=1-ramp(far,STAGING.cutoff-.012,STAGING.cutoff+.018), push=ramp(far,STAGING.relight,STAGING.relight+.05)*(1-ramp(coast,SECOND.cutoff-.02,SECOND.cutoff+.015)), last=ramp(coast,SECOND.relight,SECOND.relight+.05), aside=shot===13;
+        // out of range, not hidden: it carries a light, and one light fewer would rebuild every shader
+        if(aside){ lower.position.set(0,-6000,0); beside(coast,t,cam,middle,Math.max(push,.7*last)); } else { middle.position.set(0,0,0); middle.rotation.set(0,0,0); onHull(far,t,cam,lower,Math.max(burning,.6*push)); }
+        second.set(aside?push:0,aside?Math.max(push,.6*(1-ramp(coast,SECOND.cutoff,SECOND.cutoff+.2))):0); third.set(last);
+        parted.uPuff.value=Math.min(1,Math.max(0,(coast-SECOND.part)/.24)); parted.gas.visible=aside&&parted.uPuff.value>0&&parted.uPuff.value<1;
         key.target.position.set(0,30,0); key.position.set(48,64,56); key.color.setRGB(1,.93,.83); key.intensity=4.2;
         heat.value=.4; frost.value=0;
         burn.uGo.value=burning*(.92+.08*Math.sin(t*37)); burn.fire.visible=burn.veil.visible=burning>.01;
         burn.uPuff.value=Math.min(1,Math.max(0,(far-STAGING.part)/.16)); burn.gas.visible=shot===11&&burn.uPuff.value>0&&burn.uPuff.value<1;
         light.intensity=burning*900;
         const flare=1+1.6*window4(far,STAGING.relight,STAGING.relight+.012,STAGING.relight+.02,STAGING.relight+.06);
-        next.uGo.value=second*(.62+.05*Math.sin(t*41)); next.fire.visible=next.veil.visible=second>.01; next.gas.visible=false;
-        nextLight.intensity=second*flare*520*(1+.05*Math.sin(t*41));
+        next.uGo.value=push*(.62+.05*Math.sin(t*41)); next.fire.visible=next.veil.visible=!aside&&push>.01; next.gas.visible=false;
+        nextLight.position.y=last>0?45:24; nextLight.intensity=(last>0?last*(1+1.4*window4(coast,SECOND.relight,SECOND.relight+.015,SECOND.relight+.03,SECOND.relight+.09)):push*flare)*520*(1+.05*Math.sin(t*41));
         cam.updateMatrixWorld();
         grade.haze(0,cam,nozzle.set(0,-9,0),[9,0]); grade.haze(1,cam,trail.set(0,-27,0),[17,0]);
         grade.shine(cam,sunAt,0,0);
         // warm, a little washed, as film exposed for the cloud tops
         const warm=.6*(1-ramp(far,.1,.95));
         (grade.u.uGain!.value as THREE.Color).setRGB(1+.05*warm,1-.01*warm,1-.10*warm);
-        grade.u.uExposure!.value=.86+.9*flash(far); grade.u.uBloom!.value=.2;
+        grade.u.uExposure!.value=.86+.9*flash(far)+.35*window4(coast,SECOND.part-.004,SECOND.part,SECOND.part+.004,SECOND.part+.05); grade.u.uBloom!.value=.2;
         grade.u.uAperture!.value=0; grade.u.uGrain!.value=.012; grade.u.uHalation!.value=.09;
         grade.render(scene,cam,t);
         heard=p;
         return;
       }
       if(u.uOut.value){ u.uOut.value=0; gloss(.35,1); lower.position.set(0,0,0); lower.rotation.set(0,0,0); cam.up.set(0,1,0); key.target.position.copy(HOLD); key.position.copy(daylight); key.color.copy(daycolor); key.intensity=4.1; (grade.u.uGain!.value as THREE.Color).setRGB(1,1,1); }
+      middle.position.set(0,0,0); middle.rotation.set(0,0,0); second.set(0); third.set(0); parted.gas.visible=false;
       burn.fire.visible=burn.veil.visible=burn.gas.visible=next.fire.visible=next.veil.visible=false; nextLight.intensity=0;
       if(passes(heard,p,.119)) cue("ignite",.7,-.2);
       if(passes(heard,p,.143)) cue("ignite",1,.2);

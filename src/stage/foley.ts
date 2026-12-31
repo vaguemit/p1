@@ -1,5 +1,5 @@
 /** The sound of the places themselves, made live from noise and a few oscillators. Nothing is downloaded. */
-import { ARRIVED, LEAVE, REVEAL, STAGING, homeTime, hullTime, liftTime, orbitTime, type ActId } from "./types";
+import { ADRIFT, ARRIVED, LEAVE, REVEAL, SECOND, STAGING, coastTime, homeTime, hullTime, liftTime, orbitTime, type ActId } from "./types";
 import { hear, type Noise } from "./cues";
 
 type Bed = "leaves" | "engine" | "drone" | "rumble" | "roar" | "hull" | "water" | "jets" | "room";
@@ -29,15 +29,15 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
   }),
-  launch: (x) => { const p = liftTime(x), h = hullTime(x); return {
+  launch: (x) => { const p = liftTime(x), h = hullTime(x), c = coastTime(h); return {
     leaves: 0.05 * (1 - ease(p, 0.05, 0.12)),
     jets: 0.10 * (1 - ease(p, 0.1, 0.16)), // boil-off venting
     rumble: 0.95 * between(p, 0.118, 0.19, 0.5, 0.95) * (1 - ease(h, 0, 0.02)) + 0.24 * (1 - ease(x, REVEAL * 0.3, REVEAL * 1.4))
-      + 0.5 * between(h, 0.005, 0.03, STAGING.cutoff - 0.02, STAGING.cutoff + 0.02) + 0.4 * ease(h, STAGING.relight, STAGING.relight + 0.06),
+      + 0.5 * between(h, 0.005, 0.03, STAGING.cutoff - 0.02, STAGING.cutoff + 0.02) + 0.4 * ease(h, STAGING.relight, STAGING.relight + 0.06) * (1 - ease(c, SECOND.cutoff - 0.02, SECOND.cutoff + 0.02)) + 0.32 * ease(c, SECOND.relight, SECOND.relight + 0.06),
     roar: 0.75 * between(p, 0.13, 0.2, 0.44, 0.8),
     hull: 0.2 * ease(p, 0.75, 1),
   }; },
-  orbit: (x) => { const p = orbitTime(x); return { hull: (0.26 + 0.08 * ease(p, 0.5, 0.7)) * (1 - ease(x, 0.92, 0.99)), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) + 0.2 * between(x, 0.77, 0.80, 0.95, 0.975) }; },
+  orbit: (x) => { const p = orbitTime(x), y = x / ADRIFT; return { hull: (0.26 + 0.08 * ease(p, 0.5, 0.7)) * (1 - 0.6 * ease(y, 0.92, 1)) * (1 - ease(x, 0.9, 0.99)), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) + 0.2 * between(y, 0.77, 0.80, 0.95, 0.975) }; },
   saturn: (p) => ({ hull: 0.10 * ease(p, 0.74, 1) }),
   wormhole: (x) => { const p = x / ARRIVED; return { hull: 0.22, rumble: 0.6 * between(p, 0.5, 0.72, 0.8, 0.95) + 0.16 * between(x, 0.83, 0.88, 0.95, 1) }; },
   water: (p) => ({
