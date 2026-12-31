@@ -11,7 +11,7 @@ const EDGE = 3.95, GAP = 0.235, LUT_W = 512, LUT_H = 256;
 
 /** Reads the baked atmosphere. Same function names as the farmhouse sky, so every shader can use either. */
 export const FIELD_SKY = /* glsl */ `
-  uniform float uT, uDay; uniform vec3 uSun; uniform sampler2D tAir;
+  uniform float uT, uDay, uClear; uniform vec3 uSun; uniform sampler2D tAir;
   vec3 air(vec3 d){ return texture2D(tAir, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(clamp(d.y, .0004, .9999)))).rgb; }
   vec3 hazeCol(vec3 d){ return air(normalize(vec3(d.x, .035, d.z))); }
   vec3 skyCol(vec3 d){
@@ -31,13 +31,21 @@ export const FIELD_SKY = /* glsl */ `
 // uDir is 1 when the truck drives away from us and -1 when it comes towards us.
 export const TRACK = /* glsl */ `
   uniform float uTurnDistance, uLane, uDir, uS;
-  float pathX(float z){ return uLane > .5 ? 8.8*smoothstep(0.,30.,uTurnDistance-z) : 4.4*sin((z-uS)*.047) + 1.3*sin((z-uS)*.021+1.); }
+  float pathX(float z){
+    float d = uTurnDistance-z;
+    return 10.*smoothstep(0.,30.,d) + 2.8*smoothstep(25.,48.,d) - 2.*smoothstep(52.,70.,d);
+  }
 `;
 export const FIELD_LIGHT = /* glsl */ `
   ${TRACK}
   uniform float uCross;
-  // two tracks cut across the field, one on each side of the road; the left one bends towards us far out
-  float crossing(vec2 q){ return uDir < 0. && abs(q.x) < 86. ? abs(q.y - uCross + (q.x > 0. ? 11. : -24. * smoothstep(44., 88., -q.x))) : 99.; }
+  // The master and the reverse angle use different local axes. Measure in soil space.
+  float crossing(vec2 q){
+    // The harvester comes towards the truck, so its strip lies beyond it, as wide as its head.
+    if(uDir > 0.) return max(abs(q.x-7.6)-1.9,max(uCross-60.-q.y,q.y-uCross-3.2));
+    return max(abs(q.y-uCross-14.*smoothstep(41.,75.,-q.x)), -q.x-76.);
+  }
+  float headland(vec2 soil){ return -soil.y-138.+.055*soil.x; }
   // how deep a point stands in the crop, measured from the nearest open ground
   float inside(vec3 P){ return uLane > .5 ? max(abs(P.x) - uLane, 0.) : P.z > -3. ? max(abs(P.x - pathX(P.z)) - 1.5, 0.) : 3.; }
   const float CROP = 2.12;
@@ -72,7 +80,7 @@ export const FIELD_LIGHT = /* glsl */ `
     #else
       float tau = .00055 * dist;
     #endif
-    return mix(c, hazeCol(V), 1. - exp(-tau));
+    return mix(c, hazeCol(V), 1. - exp(-tau * (1. - .8 * uClear)));
   }`;
 
 /** Rayleigh, Mie and ozone, marched once into a small map. The chase keeps one time of day. */
@@ -118,7 +126,7 @@ export async function bakeAir(renderer: THREE.WebGLRenderer, sun: THREE.Vector3)
 export const fogGLSL = (tier: Tier) => /* glsl */ `
   #define OCT 3
   ${NOISE}${FIELD_SKY}${FIELD_LIGHT}
-  uniform mat4 uInvVP; uniform vec3 uEye, uFwd; uniform float uWake;
+  uniform mat4 uInvVP; uniform vec3 uEye, uFwd; uniform float uSpray;
   // One noise lookup instead of two: fog only needs the broad gaps between rows.
   float shaft(vec3 P){
     float sx = sign(uSun.x), side = max(abs(uSun.x), .05);
@@ -141,9 +149,10 @@ export const fogGLSL = (tier: Tier) => /* glsl */ `
       float n = vn(soil * .16 + vec2(uT * .13, P.y * .35));
       float h = max(P.y, 0.);
       float rho = .0021 * exp(-h / 1.7) * (.25 + 1.5 * n) + .00062 * exp(-h / 11.);
+      rho *= 1. - .85 * uClear;
       // dust hanging in the lane behind the truck
       float past = P.z * uDir;
-      if (past > 2.) rho += uWake * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., past) * exp(-past * .05) * (.3 + 1.4 * n);
+      if (past > 2.) rho += uSpray * .034 * exp(-pow(abs(P.x-pathX(P.z)),2.) * .22) * exp(-h * .95) * smoothstep(2., 7., past) * exp(-past * .05) * (.3 + 1.4 * n);
       float lit = P.y < CROP ? shaft(P) : 1.;
       float k = exp(-rho * dt);
       L += T * (1. - k) * (S * lit + A); T *= k;
@@ -178,7 +187,7 @@ const PLANT_VERT = /* glsl */ `#define OCT 3
     #ifndef MAIZE
       vC = color;
     #endif
-    if (pick < LO || pick >= lim || r.w < .035 || crossing(vec2(x, z)) < 1.7) return;
+    if (uS-z+.055*x > 138. || pick < LO || pick >= lim || r.w < .035 || crossing(vec2(x, z)) < 1.7) return;
     vec4 c0 = projectionMatrix * viewMatrix * vec4(x, 1.2, z, 1.);
     if (c0.w < -1.6 || abs(c0.x) > c0.w * 1.08 + 3.2) return;
     vec2 soil = vec2(x, z - uS);
@@ -345,7 +354,9 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   const culls: ((cam: THREE.Camera, S: number, closed: boolean, rear: boolean) => void)[] = [], VP = new THREE.Matrix4();
   lods.forEach((l, k) => {
     const back = Math.min(l.hi, 9), count = Math.ceil((l.hi + back + 3) / (GAP * l.stride));
-    const live = new THREE.InstancedBufferAttribute(new Float32Array(l.rows * 2 * count * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    // Keep the original row IDs and extend the near band on the passenger side during the turn.
+    const extra = k === 0 ? 14 : 0;
+    const live = new THREE.InstancedBufferAttribute(new Float32Array((l.rows * 2 + extra) * count * 3), 3).setUsage(THREE.DynamicDrawUsage);
     const g = new THREE.InstancedBufferGeometry();
     for (const name of ["position", "normal", "uv", "color"]) {
       const at = l.geo.getAttribute(name);
@@ -365,15 +376,18 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
       const z0 = Math.floor((cz + (rear ? l.hi + 3 : back) - S) / step) * step + S, dy = (1.2 - cy) ** 2;
       // Below the tassels the first rows hide everything behind them.
       const rows = Math.min(l.rows, Math.ceil(10 + Math.abs(cx)/ROW + 90 * Math.max(0, Math.min(1, (cy - 2) / 1.2))));
+      const right = rows + (S > 70 ? Math.min(extra, Math.max(0, Math.ceil((cx+l.hi+margin-EDGE)/ROW)-rows)) : 0);
       let m = 0;
       // nearest plants first, so the depth test can drop what stands behind them
       for (let j = 0; j < count; j++) {
         const n = rear ? count - 1 - j : j, z = z0 - n * step, dz = (z - cz) ** 2 + dy;
-        if (dz > hi) continue;
-        for (let i = 0; i < rows; i++)
-          for (let s = -1; s < 2; s += 2) {
+        if (dz > hi || S-z > 142.) continue;
+        for (let i = 0; i < right; i++)
+          for (let s = i < rows ? -1 : 1; s < 2; s += 2) {
             const x = s * (closed ? (i + 0.5) * ROW : EDGE + 0.14 + i * ROW), d = (x - cx) ** 2 + dz;
-            if (d < lo || d > hi) continue;
+            if (d < lo || d > hi || S-z+.055*x > 138.2) continue;
+            // Conservative interior of the harvested strip, including root jitter.
+            if (S > 0 && Math.abs(x-7.6)<3.2 && z-S < -122) continue;
             const w = e[3]! * x + e[7]! * 1.2 + e[11]! * z + e[15]!;
             if (w < -1.6 || Math.abs(e[0]! * x + e[4]! * 1.2 + e[8]! * z + e[12]!) > w * 1.08 + 3.3) continue;
             to[m++] = x;
@@ -437,7 +451,7 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
         float grow = (1. - smoothstep(26., 44., uCam.z - z)) * smoothstep(2.4, 3.5, ax) * (.55 + 1.05 * vn(vec2(root.x * 1.3, (z - uS) * .55)));
         float a = root.z * 6.283, ca = cos(a), sa = sin(a); vec3 q = position * vec3(1.5, 1., 1.5); q.xz = mat2(ca, sa, -sa, ca) * q.xz;
         vec3 m = normal; m.xz = mat2(ca, sa, -sa, ca) * m.xz;
-        q *= grow * (.55 + .8 * root.w) * smoothstep(1.2, 2.4, crossing(vec2(root.x, z)));
+        q *= step(uS-z,138.) * grow * (.55 + .8 * root.w) * smoothstep(1.2, 2.4, crossing(vec2(root.x, z)));
         float bend = blade.x * blade.x;
         q.x += bend * (.05 * sin(uT * 2.3 + root.y * .7 + root.x * 3.) + sign(root.x) * .16 * uWake * exp(-pow((z * uDir - 4.) * .16, 2.)));
         q += vec3(root.x, 0., z); vW = q; vN = m; vK = vec3(blade, root.w);
@@ -477,8 +491,14 @@ export async function plantField(scene: THREE.Scene, tier: Tier, u: Uniforms, st
   pollen.renderOrder = 6;
   scene.add(pollen);
   /** closed: the crop covers the road as well */
+  const previous = new THREE.Matrix4();
+  let lastS = NaN, lastRear = false, lastClosed = false;
   const cull = (cam: THREE.Camera, S: number, closed: boolean, rear: boolean) => {
     VP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    // Wind and wake animate on the GPU. A stationary view needs no new instance uploads.
+    if (S === lastS && rear === lastRear && closed === lastClosed && previous.equals(VP)) return;
+    previous.copy(VP);
+    lastS = S; lastRear = rear; lastClosed = closed;
     for (const f of culls) f(cam, S, closed, rear);
   };
   return { plants, supplied, cull };
