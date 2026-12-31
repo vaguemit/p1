@@ -1,7 +1,10 @@
-/** The last minute of the climb, seen from cameras bolted to the hull: the burn, the empty stage letting go, and the edge of the air. */
+/**
+ * The last minutes of the climb. From cameras bolted to the hull: the burn, the empty first stage letting go, and the
+ * edge of the air. Then from beside the ship: the second stage burns out, is let go in its turn, and the third lights.
+ */
 import * as THREE from "three";
 import { SMOKE } from "./effects";
-import { STAGING } from "@/stage/types";
+import { SECOND, STAGING } from "@/stage/types";
 import { NOISE, clamp, lerp, ramp, rng } from "./kit";
 import type { assembly } from "./parts";
 
@@ -9,13 +12,40 @@ type Parts = ReturnType<typeof assembly>;
 const TONE = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n";
 const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, brass = 0x8a7450;
 
+/** The inside of a wall: facing in, lit from in. */
+function lining(top: number, bottom: number, h: number) {
+  const g = new THREE.CylinderGeometry(top, bottom, h, 48, 3, true), index = g.getIndex()!, n = g.getAttribute("normal");
+  for (let i = 0; i < index.count; i += 3) { const a = index.getX(i); index.setX(i, index.getX(i + 1)); index.setX(i + 1, a); }
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  return g;
+}
+
+/** The hollow cone on top of the second stage. The third stage's bell sits inside it until the two part. */
+export function cone({ part, tube }: Parts) {
+  part(new THREE.CylinderGeometry(2.82, 4.15, 4.6, 64, 1, true), chalk, 0, 47.3, 0);
+  part(lining(2.70, 4.0, 4.6), iron, 0, 47.3, 0);
+  part(new THREE.SphereGeometry(3.95, 40, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, .22, 1), steel, 0, 45.02, 0); // the dome of the tank below
+  for (let i = 0; i < 16; i++) part(new THREE.BoxGeometry(.10, 4.5, .16).rotateX(-.281).translate(0, 0, 3.32).rotateY(i * Math.PI / 8), steel, 0, 47.25, 0);
+  part(new THREE.RingGeometry(2.62, 2.88, 64).rotateX(-Math.PI / 2), brass, 0, 49.59, 0);
+  for (let i = 0; i < 36; i++) { const a = i * Math.PI / 18; tube(2.75 * Math.cos(a), 49.58, 2.75 * Math.sin(a), .055, .08, dark); }
+}
+
+/** The foot of the third stage: an open skirt, the plumbing under the tank, and one bell. */
+export function foot({ part, tube }: Parts) {
+  part(new THREE.CylinderGeometry(2.82, 2.82, 1.25, 64, 1, true), dark, 0, 50.225, 0);
+  part(lining(2.72, 2.72, 1.25), iron, 0, 50.225, 0);
+  part(new THREE.TorusGeometry(2.79, .06, 8, 64).rotateX(Math.PI / 2), brass, 0, 49.64, 0);
+  for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + .3; tube(1.7 * Math.cos(a), 50.1, 1.7 * Math.sin(a), .26, .7, i % 2 ? steel : iron); }
+  const bell = Array.from({ length: 14 }, (_, i) => { const t = i / 13; return new THREE.Vector2(.30 + 1.12 * Math.pow(t, .62), 50.7 - 3.1 * t); });
+  part(new THREE.LatheGeometry(bell, 40), 0x5b5652, 0, 0, 0);
+  part(new THREE.LatheGeometry(bell.slice().reverse().map((q) => new THREE.Vector2(q.x - .05, q.y)), 40), 0x2a2624, 0, 0, 0);
+  for (let i = 1; i < 6; i++) { const q = bell[i * 2]!; part(new THREE.TorusGeometry(q.x + .02, .028, 6, 40).rotateX(Math.PI / 2), steel, 0, q.y, 0); }
+}
+
 /** An open collar: dark bore, stiffened floor and a flange full of bolts. It only shows once the stages part. */
 export function collar({ part, tube }: Parts, y: number, h: number) {
   part(new THREE.CylinderGeometry(4.15, 4.15, h, 48, 1, true), dark, 0, y + h / 2, 0);
-  const bore = new THREE.CylinderGeometry(3.92, 3.92, h, 48, 3, true), index = bore.getIndex()!, n = bore.getAttribute("normal");
-  for (let i = 0; i < index.count; i += 3) { const a = index.getX(i); index.setX(i, index.getX(i + 1)); index.setX(i + 1, a); }
-  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), 0, -n.getZ(i));
-  part(bore, iron, 0, y + h / 2, 0);
+  part(lining(3.92, 3.92, h), iron, 0, y + h / 2, 0);
   part(new THREE.CircleGeometry(3.92, 48).rotateX(-Math.PI / 2), dark, 0, y + .03, 0);
   for (let i = 0; i < 20; i++) part(new THREE.BoxGeometry(.09, .34, 3.1).translate(0, 0, 2.3).rotateY(i * Math.PI / 10), steel, 0, y + .2, 0);
   tube(0, y, 0, .75, .7, steel, .5);
@@ -105,7 +135,7 @@ export function exhaust(uniforms: Record<string, THREE.IUniform>, size = 1, thin
 
 /** One climb for every shot: how far the ship has leaned over, how high it is, and how deep the blue has become. */
 export function altitude(x: number, up: THREE.Vector3) {
-  const lean = (10 + 63 * Math.pow(x, 1.4)) * Math.PI / 180;
+  const lean = (10 + 63 * Math.pow(Math.min(1, x), 1.4) + 12 * Math.max(0, x - 1)) * Math.PI / 180;
   up.set(-.06, Math.cos(lean), Math.sin(lean)).normalize();
   return { height: .011 + .016 * x, blue: .56 + .38 * ramp(x, 0, 1) };
 }
@@ -139,4 +169,21 @@ export function onHull(x: number, t: number, cam: THREE.PerspectiveCamera, lower
   }
   cam.updateProjectionMatrix();
 }
+const HEART = new THREE.Vector3(0, 39, 0), swing = new THREE.Vector3(), look = new THREE.Vector3(), START = new THREE.Vector3(52, 33, 17), END = new THREE.Vector3(50, 34, 17);
+/** Flying alongside, a ship's length off, with the Earth below. s runs 0 to 1. The stage turns over about its own middle as it falls behind. */
+export function beside(s: number, t: number, cam: THREE.PerspectiveCamera, spent: THREE.Object3D, thrust: number) {
+  const wide = clamp((1.35 - cam.aspect) / .85), d = Math.max(0, s - SECOND.part) / (1 - SECOND.part), k = ramp(s, 0, 1);
+  spent.rotation.set(-.62 * d * d - .10 * d, .5 * d, .16 * d);
+  spent.position.copy(HEART).sub(swing.copy(HEART).applyEuler(spent.rotation));
+  spent.position.x -= 5 * d; spent.position.y -= 21 * d + 17 * d * d; spent.position.z -= 2 * d + 9 * d * d;
+  look.set(0, lerp(lerp(42, 48, ramp(s, .08, .45)), 44, ramp(s, .62, 1)), lerp(.5, -1.5, k));
+  look.y += 8 * wide;
+  cam.up.copy(BESIDE_UP);
+  cam.position.lerpVectors(START, END, k).sub(look).multiplyScalar(1 + .95 * wide).add(look);
+  cam.position.z += .02 * thrust * (Math.sin(t * 53) + .6 * Math.sin(t * 89 + 1));
+  cam.fov = 42 + 8 * wide;
+  cam.lookAt(look);
+  cam.updateProjectionMatrix();
+}
+const BESIDE_UP = new THREE.Vector3(-.06, .10, .99).normalize();
 export const flash = (x: number) => ramp(x, STAGING.part - .004, STAGING.part) * (1 - ramp(x, STAGING.part, STAGING.part + .05));
