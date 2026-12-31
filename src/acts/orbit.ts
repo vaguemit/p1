@@ -5,7 +5,7 @@ import { engines } from "./plume";
 import { quicken, spin } from "./spin";
 import { loadRanger } from "./ranger";
 import { AHEAD, CUT, FREE, separation } from "./separation";
-import { ARRIVED, DISTANT, HOMEWARD, orbitTime, type ActFactory } from "@/stage/types";
+import { ADRIFT, ARRIVED, DISTANT, HOMEWARD, orbitTime, type ActFactory } from "@/stage/types";
 import { Grade, NOISE, STARS, clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, bake, makeRenderer, ramp } from "./kit";
 
 // Film plane coordinates in units of focal length. Keeping the star grid in
@@ -299,7 +299,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
   let dock: ReturnType<typeof docking> | undefined, first: ReturnType<typeof separation> | undefined;
   const uT = { value: 0 }, zed = new THREE.Vector3(0,0,1), lamp = tier.name === "low" ? undefined : new THREE.PointLight(0xffffff,0,20,1.7);
   let drive: ReturnType<typeof engines> | undefined, shot = 0;
-  let p = 0, alone = 0, pixels = 720, beat = false, take = -1, narrow = 0;
+  let p = 0, alone = 0, lost = 0, pixels = 720, beat = false, take = -1, narrow = 0;
   const movers: { body: THREE.Object3D; r: number }[][] = [[],[],[],[]];
   const sun = { value: SUN }, away = { value: 1.085 }, glare = { value: 0 }, eye = new THREE.Vector3(), aim = new THREE.Vector3();
   const right = new THREE.Vector3(), over = new THREE.Vector3(), ahead = new THREE.Vector3(), limb = new THREE.Vector3(), turned = new THREE.Matrix4();
@@ -349,7 +349,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       await grade.warm(scene,cam);
       report(1);
     },
-    setProgress(x) { p = orbitTime(x); alone = clamp((x-HOMEWARD)/(1-HOMEWARD)); },
+    setProgress(x) { p = orbitTime(x); alone = clamp((x-HOMEWARD)/(ADRIFT-HOMEWARD)); lost = clamp((x-ADRIFT)/(1-ADRIFT)); },
     resize(w,h) {
       renderer.setSize(w,h,false);
       grade.resize(w,h);
@@ -362,7 +362,8 @@ export const createOrbit: ActFactory = (canvas, tier) => {
     frame(_dt,t) {
       if (!first || !dock) return;
       const next = Math.max(0, LEGS.findIndex((_,i) => p < LEGS[i+1]!)), leg = p >= 1 ? 5 : next, k = clamp((p-LEGS[leg]!)/(LEGS[leg+1]!-LEGS[leg]!));
-      if (leg !== take) { take = leg; beat = false; grade.cut(); grade.movers = movers[Math.min(leg,3)]!; }
+      const shown = lost > 0 ? 6 : leg;
+      if (shown !== take) { take = shown; beat = false; grade.cut(); grade.movers = movers[Math.min(leg,3)]!; }
       // the two flights and the docking keep the clock they were staged on
       const q = leg === 0 ? AHEAD*k*.99999 : leg === 1 ? AHEAD+(CUT-AHEAD)*k*.99999 : leg === 2 ? CUT : leg === 3 ? CUT+(1-CUT)*k : 1;
       zoom(leg === 5 ? lerp(34,46,narrow) : 42);
@@ -396,6 +397,16 @@ export const createOrbit: ActFactory = (canvas, tier) => {
         cam.lookAt(aim.set(lerp(-7,-4,k)*(1-narrow),0,-9));
         cam.rotateZ(.2);
         range = 0;
+      } else if (lost > 0) {
+        // The engines are cold. It has just gone by, close enough to fill the picture, and the turning wheel falls away
+        // from us into an empty sky until it is one more point among the stars.
+        const e = lost*lost*(3-2*lost);
+        away.value = 60;
+        cam.rotation.set(lerp(.20,.12,e),lerp(-.30,-.16,e),lerp(-.34,.10,e));
+        const far = 118*Math.pow(46,Math.pow(lost,1.15))*lerp(1,1.6,narrow);
+        const across = lerp(-.30,.26,ramp(lost,0,.8))*(1-.7*narrow), high = lerp(-.16,.20,ramp(lost,.05,.9));
+        cam.position.set(-across*gate.x,-high*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
+        range = 0;
       } else if (leg === 5) {
         // Home fills the left of the picture and the ship is small beside it, its exhaust towards the Earth. Then it flies:
         // we keep up with it, it draws nearer, still turning, and home shrinks behind it to a bright marble.
@@ -417,12 +428,17 @@ export const createOrbit: ActFactory = (canvas, tier) => {
         cam.position.set(-across*gate.x,-high*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
         range = 0;
       }
+      // the drift ends more than five kilometres off, on a phone nine
+      const depth = lost > 0 ? 16000 : 3000;
+      if (cam.far !== depth) { cam.far = depth; cam.near = lost > 0 ? 4 : .5; cam.updateProjectionMatrix(); }
       cam.updateMatrixWorld();
       grade.shine(cam,sun.value,0,leg === 2 ? .022 : 0);
       look.value.setFromMatrix4(cam.matrixWorld);
-      (leg === 5 ? key.position.set(-.35,.45,.82).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).applyAxisAngle(zed,leg === 3 && dock.riding(q) ? spin() : 0).multiplyScalar(90).add(middle.position);
+      (leg === 5 ? (lost > 0 ? key.position.set(-.86,.42,.30) : key.position.set(-.35,.45,.82)).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).applyAxisAngle(zed,leg === 3 && dock.riding(q) ? spin() : 0).multiplyScalar(90).add(middle.position);
       bounce.position.copy(middle.position).add(up);
-      bounce.intensity = leg >= 4 ? .5*(1-.8*leave) : 1.7;
+      bounce.intensity = leg >= 4 ? .5*(1-.8*leave)*(1-lost) : 1.7;
+      key.intensity = 5.1*(1-.15*lost);
+      scene.environmentIntensity = lost > 0 ? lerp(.30,.12,lost) : .75;
       middle.updateMatrixWorld();
       grade.u.uFade!.value = 0;
       // the lens settles on the seal as the craft meet
