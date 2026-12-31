@@ -9,7 +9,7 @@ const tier = process.argv.includes("--high") ? "high" : "mid";
 const discrete = process.argv.includes("--discrete");
 const chapters = [
   ["home", "house", "truck", "corn", "combine"], ["earth", "truck", "corn"],
-  ["launch", "ranger"], ["orbit", "ranger", "ring", "idss"], ["saturn", "saturn", "ring", "ranger"], ["wormhole", "ring", "ranger"], ["water", "tars", "ranger"],
+  ["launch", "ranger"], ["orbit", "ranger", "ring", "idss"], ["saturn", "saturn"], ["wormhole", "ring", "ranger"], ["water", "tars", "ranger"],
   ["ice", "ice", "ranger"], ["blackhole"], ["tesseract"], ["tesseract"],
 ];
 
