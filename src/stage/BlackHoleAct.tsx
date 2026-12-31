@@ -1,6 +1,6 @@
 "use client";
 
-/** Act 3a. The existing engine, driven by scroll. Its look is untouched; only distance and mass are ours. */
+/** Act 3a. The existing engine, driven by scroll. Only distance and mass are ours; how the gas looks is in shaders/blackhole. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WebGLCanvas } from "@/components/canvas/WebGLCanvas";
 import { useMobileOptimization } from "@/hooks/useMobileOptimization";
@@ -124,7 +124,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
       const mass = lerp(base.mass, 10, fall);
       setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 ? q : { ...q, zoom, mass }));
       setMouse({ x: 0.5 + t * 0.0022 + px * 0.035, y: 0.545 - near * 0.022 + py * 0.02 });
-      if (shade.current) shade.current.style.opacity = String(ramp(p, 0.7, 0.86));
+      if (shade.current) shade.current.style.opacity = String(ramp(p, 0.76, 0.88));
       // A click can trigger free fall without any further scroll input.
       plunge = falling.current ? Math.max(p, plunge + dt * .46) : p;
       if (overlay.current) overlay.current.style.opacity = plunge < FALL.gone + .02 ? "1" : "0";
