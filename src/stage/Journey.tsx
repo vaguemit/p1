@@ -35,8 +35,8 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
   launch: ["/models/fx/smoke.webp", "/models/local/ranger.glb"],
   orbit: ["ranger.glb","ring.glb","idss.glb"].map(file => `/models/local/${file}`),
   saturn: ["saturn.glb","saturn-atlas.webp","saturn-bump.webp","bands.png","enceladus.webp","ring.glb","ranger.glb"].map(file => `/models/local/${file}`),
-  water: ["/models/fx/smoke.webp", "/models/local/ranger.glb", "/models/local/tars.glb"],
-  ice: ["/models/local/ice.glb","/models/local/ranger.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
+  water: ["/models/fx/smoke.webp", "/models/local/ranger.glb", "/models/local/gear.glb", "/models/local/tars.glb"],
+  ice: ["/models/local/ice.glb","/models/local/ranger.glb","/models/local/gear.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
   wormhole: ["/models/local/ring.glb","/models/local/ranger.glb"],
   blackhole: ["/models/local/ring.glb"],
   tesseract: ["/models/tesseract.glb"],
@@ -52,7 +52,7 @@ const PASSAGE: Partial<Record<string, readonly [air: string, melt: number, zoom:
   "launch orbit": ["#070b14", .22, 1.12, -4, "50% 30%"], // over the edge of the Earth
   "orbit saturn": ["#010204", .12, 1.05, 0, "50% 50%"], // the lone ship gives way to Saturn, by itself
   "saturn wormhole": ["#010204", .12, 1.05, 0, "78% 56%"],
-  "wormhole water": ["#a3aba9", .96, 1.55, 0, "44% 96%"], // down into the cloud
+  "wormhole water": ["#0b1a29", .55, 1.45, 0, "30% 92%"], // after the Ranger, towards the edge of the planet
   "water ice": ["#d3dadd", .95, 1.10, 4, "50% 60%"], // cloud to cloud
   "ice blackhole": ["#000", .55, 1.10, 4, "50% 40%"], // the sky goes out
   "blackhole tesseract": ["#140a03", .94, 1.14, 0, "50% 50%"],
