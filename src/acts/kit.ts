@@ -445,7 +445,7 @@ export class Grade {
     const previous = gradeBuffers.get(r);
     gradeBuffers.delete(r);
     const depth = previous?.rt.depthTexture ?? new THREE.DepthTexture(4, 4);
-    depth.type = THREE.UnsignedIntType;
+    depth.type = THREE.FloatType;
     // Graphics built into a processor share memory with everything else. Eleven-bit floats hold the same
     // range in half the space; what they round away is put back in the grade, and is finer than the grain.
     const packed = tier.name === "mid";
