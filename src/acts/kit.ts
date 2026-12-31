@@ -5,7 +5,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { FullScreenQuad } from "three/examples/jsm/postprocessing/Pass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import type { Tier } from "@/stage/tier";
-import { keepCanvas } from "@/stage/surface";
+import { keepCanvas, unseen } from "@/stage/surface";
 import { readAway } from "./files";
 
 export const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -51,6 +51,29 @@ export function makeRenderer(canvas: HTMLCanvasElement, tier: Tier, context: THR
     r.debug.checkShaderErrors = new URLSearchParams(location.search).get("debug") === "shaders";
     shared.set(canvas, r);
     held.set(r, new Set());
+    // Two scenes can be alive at once, each on its own renderer, and a texture belongs to one of them only.
+    const own = r, draw = r.render.bind(r);
+    r.render = (scene, cam) => {
+      [noiseTable.u.value, noiseTable.broad.value] = noises.get(own) ?? [null, null];
+      draw(scene, cam);
+    };
+    // Out of sight, shaders wait here and are built one after another by shadersReady.
+    const compile = r.compile.bind(r), queue: (() => void)[] = [];
+    queues.set(r, queue);
+    r.compile = (scene, cam, into = null) => {
+      if (!unseen.has(canvas)) return compile(scene, cam, into);
+      const target = own.getRenderTarget(), parts: THREE.Object3D[] = [];
+      scene.traverse((o) => { if ((o as THREE.Mesh).material) parts.push(o); });
+      for (const part of parts) queue.push(() => {
+        const now = own.getRenderTarget(), children = part.children;
+        own.setRenderTarget(target);
+        part.children = [];
+        compile(part, cam, into ?? (scene as THREE.Scene));
+        part.children = children;
+        own.setRenderTarget(now);
+      });
+      return new Set();
+    };
   }
   noiseTable.on = tier.name !== "high";
   delete canvas.dataset.assets;
@@ -68,8 +91,29 @@ export function makeRenderer(canvas: HTMLCanvasElement, tier: Tier, context: THR
   return r;
 }
 
+/** Shaders asked for by a scene nobody sees yet. */
+const queues = new WeakMap<THREE.WebGLRenderer, (() => void)[]>();
+/** While a scene is out of sight, leave the graphics chip to the one on show until it has caught up and drawn again. */
+async function yieldChip(r: THREE.WebGLRenderer) {
+  if (!unseen.has(r.domElement)) return;
+  await caughtUp(r);
+  await nextFrame();
+}
+async function buildQueued(r: THREE.WebGLRenderer) {
+  const queue = queues.get(r);
+  while (queue?.length && !r.getContext().isContextLost()) {
+    const before = r.info.programs?.length ?? 0, since = performance.now();
+    while (queue.length && (r.info.programs?.length ?? 0) === before && (performance.now() - since < 4 || !unseen.has(r.domElement))) queue.shift()!();
+    if (!unseen.has(r.domElement)) continue;
+    const fresh = r.info.programs?.slice(before);
+    while (unseen.has(r.domElement) && fresh?.some((x) => !(x as unknown as { isReady(): boolean }).isReady())) await new Promise((next) => setTimeout(next, 12));
+    await yieldChip(r);
+  }
+}
+
 /** Resolve once the driver has finished every shader, without ever blocking on it. */
 export async function shadersReady(r: THREE.WebGLRenderer, start = 0) {
+  await buildQueued(r);
   // A lighting bake need only wait for programs it just submitted. The
   // scene and post-processing shaders can continue linking in parallel.
   const programs = r.info.programs?.slice(start);
@@ -117,30 +161,44 @@ export async function warmUp(r: THREE.WebGLRenderer, scene: THREE.Scene, cam: TH
   let since = performance.now();
   for (const t of Array.from(pictures)) {
     r.initTexture(t);
+    await yieldChip(r);
     if (performance.now() - since > 8) {
       await breathe();
       since = performance.now();
     }
   }
   await shadersReady(r);
-  const viewport = r.getViewport(new THREE.Vector4());
-  const original = r.getRenderTarget();
-  try {
-    for (const [o] of saved) {
-      o.layers.mask = skip.includes(o) ? 0 : cam.layers.mask;
-      o.frustumCulled = false;
+  const draw = (some: Set<THREE.Object3D>) => {
+    const viewport = r.getViewport(new THREE.Vector4());
+    const original = r.getRenderTarget();
+    try {
+      for (const [o] of saved) {
+        o.layers.mask = some.has(o) ? cam.layers.mask : 0;
+        o.frustumCulled = false;
+      }
+      r.setRenderTarget(into);
+      r.setViewport(0, 0, 64, 64);
+      r.render(scene, cam);
+    } finally {
+      r.setViewport(viewport);
+      r.setRenderTarget(original);
+      for (const [o, mask, culled] of saved) {
+        o.layers.mask = mask;
+        o.frustumCulled = culled;
+      }
     }
-    r.setRenderTarget(into);
-    r.setViewport(0, 0, 64, 64);
-    r.render(scene, cam);
-  } finally {
-    r.setViewport(viewport);
-    r.setRenderTarget(original);
-    for (const [o, mask, culled] of saved) {
-      o.layers.mask = mask;
-      o.frustumCulled = culled;
-    }
+  };
+  const parts = saved.map(([o]) => o).filter((o) => !skip.includes(o));
+  // The first draw of a part uploads it and finishes its shaders. Out of sight they go a few at a time, as many as the chip takes in its stride.
+  let few = 1;
+  while (parts.length && unseen.has(r.domElement) && !r.getContext().isContextLost()) {
+    const from = performance.now();
+    draw(new Set(parts.splice(0, few)));
+    await caughtUp(r);
+    few = performance.now() - from < 9 ? few * 2 : Math.max(1, few >> 1);
+    await nextFrame();
   }
+  if (parts.length) draw(new Set(parts));
 }
 
 /** Light a scene with the pre-filtered view of a small one. disposeAll frees the result. */
@@ -161,6 +219,20 @@ export async function lightFrom(r: THREE.WebGLRenderer, scene: THREE.Scene, from
     if (m) r.compile(new THREE.Mesh(new THREE.BufferGeometry(), m), new THREE.OrthographicCamera());
   r.setRenderTarget(null);
   await shadersReady(r, start);
+  if (unseen.has(r.domElement)) {
+    // Each filter's first draw is the slow one: give it a frame of its own, on a single pixel.
+    const eye = new THREE.OrthographicCamera(), sheet = new THREE.PlaneGeometry(2, 2);
+    for (const m of [inner._ggxMaterial, blur ? inner._blurMaterial : null]) {
+      if (!m) continue;
+      const one = new THREE.Mesh(sheet, m);
+      one.frustumCulled = false;
+      r.setRenderTarget(hdr);
+      r.render(one, eye);
+      r.setRenderTarget(null);
+      await yieldChip(r);
+    }
+    sheet.dispose();
+  }
   const lit = pm.fromScene(from, blur, 0.1, 100);
   hdr.dispose();
   scene.environment = lit.texture;
@@ -965,8 +1037,7 @@ export function disposeAll(r: THREE.WebGLRenderer, ...scenes: THREE.Object3D[]) 
     }
   }
   skeletons.forEach(skeleton => skeleton.dispose());
-  for (const kept of [noiseTable.u, noiseTable.broad]) if (kept.value) tex.delete(kept.value);
-  tex.forEach((t) => t.dispose());
+  tex.forEach((t) => { if (!noiseMaps.has(t)) t.dispose(); });
   r.renderLists.dispose();
   leaving.get(r)?.();
   leaving.delete(r);
@@ -1005,7 +1076,7 @@ export const mapped = (glsl: string) => glsl.replace(NOISE, () => NOISE_MAP);
 
 /** One table per renderer, kept between scenes. High-tier devices compute the noise instead. */
 export const noiseTable = { on: false, u: { value: null as THREE.Texture | null }, /** four octaves summed, for shapes many metres wide */ broad: { value: null as THREE.Texture | null } };
-const tables = new WeakMap<THREE.WebGLRenderer, Promise<THREE.Texture[]>>();
+const tables = new WeakMap<THREE.WebGLRenderer, Promise<void>>(), noises = new WeakMap<THREE.WebGLRenderer, [THREE.Texture, THREE.Texture]>(), noiseMaps = new WeakSet<THREE.Texture>();
 
 /** Make the table if this device reads one. Lattice points from -512 to 511 hold exactly what h21 gives them. */
 export async function readyNoise(r: THREE.WebGLRenderer) {
@@ -1022,10 +1093,11 @@ export async function readyNoise(r: THREE.WebGLRenderer) {
       quad.frustumCulled = false;
       await bake(r, rt, quad);
       made.push(rt.texture);
+      noiseMaps.add(rt.texture);
     }
-    return made;
+    noises.set(r, made as [THREE.Texture, THREE.Texture]);
   })()));
-  [noiseTable.u.value, noiseTable.broad.value] = await table as [THREE.Texture, THREE.Texture];
+  await table;
 }
 
 /** Let the shaders of a scene read their noise from the table, on devices that keep one. */

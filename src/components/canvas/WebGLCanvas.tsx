@@ -35,6 +35,8 @@ interface WebGLCanvasProps {
   startAfter?: Promise<unknown>;
   /** Portfolio addition: draw with this renderer instead of the original one. */
   engine?: new () => WebGLRenderer;
+  /** Portfolio addition: false until the chapter is on show, so the hint counts its seconds from there. */
+  hint?: boolean;
 }
 
 export const WebGLCanvas = ({
@@ -52,6 +54,7 @@ export const WebGLCanvas = ({
   onReady,
   startAfter,
   engine: Engine = WebGLRenderer,
+  hint = true,
 }: WebGLCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
@@ -301,7 +304,7 @@ export const WebGLCanvas = ({
       <OblivionOverlay phase={phase} />
 
       {/* Hint ring for idle users */}
-      {phase === "IDLE" && (
+      {hint && phase === "IDLE" && (
         <EntryHint isMobile={tier !== "HIGH"} horizonRadius={horizonRadius} />
       )}
 

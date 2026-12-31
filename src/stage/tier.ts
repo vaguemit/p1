@@ -10,6 +10,8 @@ export type Tier = {
   limits: Limits;
   /** Held in the hand: a dense screen seen from close by. */
   phone: boolean;
+  /** Room for the next scene to be built while this one plays. */
+  ahead: boolean;
   /** Set while a scene runs behind: skip the finishing effects that cost most. */
   lean?: boolean;
 };
@@ -49,7 +51,9 @@ export function detectTier(lower = 0): Tier {
   // as blocks there. Its picture is small, so twice the density still comes to fewer pixels than a laptop draws.
   const size = name === "low" ? Math.min(dpr, phone ? 1.25 : 1) : Math.min(dpr, phone ? 2 : name === "high" ? 1.5 : 1.25);
   const limits = phone ? { soft: Math.min(1, (name === "low" ? 1 : 1.3) / size), hard: Math.min(1, 1 / size) } : { soft: 0.7, hard: 0.58 };
-  const all = { name, dpr: size, limits, phone };
+  // Two scenes at once take twice the graphics memory. A phone that does not say how much it has is taken to have little.
+  const ahead = name !== "low" && (phone ? (nav.deviceMemory ?? 0) >= 6 : mem >= 4) && new URLSearchParams(location.search).get("ahead") !== "0";
+  const all = { name, dpr: size, limits, phone, ahead };
   if (name === "high") return { ...all, post: true, dof: true, density: 1 };
   if (name === "mid") return { ...all, post: true, dof: false, density: 0.55 };
   return { ...all, post: false, dof: false, density: 0.3 };

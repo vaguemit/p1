@@ -12,6 +12,7 @@ import { ACTS, ROOM_POINTS, paceAt, surfaceTime, type Act, type ActFactory, type
 import { Pace } from "./pace";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
+import { Understudy } from "./understudy";
 import { holdAt, turnOn } from "@/acts/spin";
 import { forgetAttempts, lastAttempt, saveAttempt } from "./attempt";
 import type { Score } from "./sound";
@@ -99,6 +100,19 @@ export function Journey() {
   const progress = useRef(0);
   const ready = useRef(false);
   const live = useRef<Act | null>(null);
+  /** The next chapter, being built out of sight, and the end of the one before it. */
+  const spare = useRef<Understudy | null>(null);
+  const parting = useRef<Promise<void>>(Promise.resolve());
+  /** A device that once lost a context builds one chapter at a time from then on. */
+  const solo = useRef(false);
+  /** The black hole runs on its own engine, so it waits in the wings as a whole. */
+  const [wings, setWings] = useState(false);
+  const dismiss = useCallback(() => {
+    setWings(false);
+    const old = spare.current;
+    spare.current = null;
+    if (old) parting.current = Promise.all([parting.current, old.leave()]).then(() => {});
+  }, []);
   const actRef = useRef<ActId | null>(null);
   const score = useRef<Score | null>(null);
   const scale = useRef(1);
@@ -267,7 +281,9 @@ export function Journey() {
         return;
       }
       const ms = Math.max(0, now - last), dt = Math.min(0.05, ms / 1000);
-      if (ready.current && live.current) govern(ms);
+      // Frames that wait for the next chapter's building say nothing about this one.
+      if (spare.current?.building) pace.pause();
+      else if (ready.current && live.current) govern(ms);
       if (stats.current && ready.current && cover === 0) {
         elapsed += ms;
         durations.push(ms);
@@ -310,6 +326,7 @@ export function Journey() {
           rein.enter();
           actRef.current = want;
           setAct(want);
+          setWings(false);
           durations.length = 0;
           sample = elapsed = t = 0;
           if (stats.current) stats.current.textContent = want + " …";
@@ -392,7 +409,9 @@ export function Journey() {
         if (el) put(el, "--f", String(value));
       });
       // Fetch and decode the chapter in the direction of travel.
-      const next = ready.current && !connection?.saveData ? heading > 0 ? raw > .22 ? ACTS[i + 1]?.id : undefined : raw < .7 ? ACTS[i - 1]?.id : undefined : undefined;
+      // A moment after a chapter opens is soon enough; a change of mind has to be a clear one.
+      const onward = heading > 0, sure = prepared ? (onward ? raw > .5 : raw < .5) : t > 2 || (onward ? raw > .22 : raw < .7);
+      const next = ready.current && cover === 0 && want === actRef.current && sure && !connection?.saveData ? ACTS[i + (onward ? 1 : -1)]?.id : undefined;
       if (next && prepared !== next) {
         prepared = next;
         if (!fetched.has(next)) {
@@ -404,6 +423,15 @@ export function Journey() {
         prepareFiles(small ? [] : paths.filter(path => !path.endsWith(".bin")));
         for (const url of paths) if (small || url.endsWith(".bin"))
           fetch(url, { priority: "low" }).catch(() => {});
+        if (spare.current?.id !== next) dismiss();
+        if (!spare.current) parting.current.then(() => {
+          if (prepared !== next || spare.current || solo.current || !tier.current?.ahead) return;
+          if (next === "blackhole") return setWings(true);
+          spare.current = new Understudy(next, FACTORY[next](), tier.current, () => {
+            solo.current = true;
+            dismiss();
+          });
+        });
       }
       score.current?.update(want, want === "water" ? surfaceTime(p) : p, dt);
     };
@@ -414,24 +442,38 @@ export function Journey() {
       removeEventListener("resize", reframe);
       rein.dispose();
       reins.current = null;
+      prepared = undefined;
+      dismiss();
       prepareFiles([]);
     };
-  }, [mode, span, goTo]);
+  }, [mode, span, goTo, dismiss]);
 
   // A busy machine can drop a context at any time. Build the scene again on a fresh canvas; reload the page if it keeps happening.
   // After a real crash the browser refuses new contexts for a moment, so each try waits longer than the last.
   const recover = useCallback(() => {
     ready.current = false;
+    solo.current = true;
+    dismiss();
     const pause = [250, 1500, 4000][losses.current++], from = actRef.current;
     if (pause === undefined) return fail();
     setTimeout(() => { if (actRef.current === from && !ready.current) setRebuild((n) => n + 1); }, pause);
-  }, [fail]);
+  }, [fail, dismiss]);
+
+  /** Either canvas of the black hole lost its context, on stage or still in the wings. */
+  const collapse = useCallback(() => {
+    if (actRef.current === "blackhole") return recover();
+    solo.current = true;
+    dismiss();
+  }, [recover, dismiss]);
 
   // mount one three.js act; it takes over the canvas and graphics context of the one before
   useEffect(() => {
+    const early = spare.current?.id === act ? spare.current : null;
+    if (early) spare.current = null;
+    else dismiss();
     if (!act || act === "blackhole" || !host.current || !tier.current) return;
     let dead = false, gone = false, inst: Act | null = null;
-    const canvas = takeCanvas();
+    const canvas = early?.canvas ?? takeCanvas();
     host.current.appendChild(canvas);
     const size = () => inst?.resize(innerWidth * scale.current, innerHeight * scale.current);
     const show = (f: number) => bar.current?.style.setProperty("--f", String(f));
@@ -444,6 +486,17 @@ export function Journey() {
     canvas.addEventListener("webglcontextlost", lost);
     show(0.05);
     (async () => {
+      if (early) {
+        early.enter((f) => { if (!dead) show(f); });
+        const built = await early.act;
+        if (dead) return built.dispose();
+        inst = built;
+        if (gone) return;
+        if (scale.current !== 1 || early.w !== innerWidth || early.h !== innerHeight) size();
+        live.current = inst;
+        ready.current = true;
+        return show(1);
+      }
       const factory = FACTORY[act]();
       // Start the worker while the lazy renderer chunk is still in flight.
       if (tier.current!.name !== "low")
@@ -482,7 +535,7 @@ export function Journey() {
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.remove();
     };
-  }, [act, rebuild, recover]);
+  }, [act, rebuild, recover, dismiss]);
 
   useEffect(() => () => score.current?.stop(), []);
   const toggleSound = async () => {
@@ -556,8 +609,8 @@ export function Journey() {
     <>
       <div className="stage" aria-hidden="true">
         <div ref={host} className="host" />
-        {mode === "live" && act === "blackhole" && tier.current && (
-          <BlackHoleAct key={rebuild} onLost={recover} progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
+        {mode === "live" && (wings || act === "blackhole") && tier.current && (
+          <BlackHoleAct key={rebuild} on={act === "blackhole"} onLost={collapse} progress={progress} tier={tier.current} onReady={() => (ready.current = true)} onVoid={() => goTo("tesseract")} />
         )}
         <div ref={curtain} className="curtain">
           <canvas ref={bridge} className="bridge" />

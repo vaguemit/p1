@@ -12,7 +12,7 @@ import { physicsBridge } from "@/engine/physics-bridge";
 import { FALL, createStation } from "@/acts/station";
 import { clamp, lerp, ramp } from "@/acts/kit";
 import type { Tier } from "./tier";
-import { keepCanvas, takeCanvas } from "./surface";
+import { keepCanvas, takeCanvas, unseen } from "./surface";
 
 const noop = () => {};
 
@@ -29,7 +29,9 @@ const settled = () => new Promise<void>((done) => {
   requestAnimationFrame(look);
 });
 
-export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
+export function BlackHoleAct({ on, progress, tier, onReady, onVoid, onLost }: {
+  /** False while the chapter before it is still playing: everything is prepared, and nothing is drawn. */
+  on: boolean;
   progress: React.MutableRefObject<number>;
   tier: Tier;
   onReady: () => void;
@@ -47,6 +49,15 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
     const started = new Promise<void>((r) => (ready = r)), clear = new Promise<void>((r) => (go = r));
     return { started, clear, ready: () => ready(), go: () => go() };
   }, []);
+  const stage = useMemo(() => {
+    let enter = noop;
+    const entered = new Promise<void>((r) => (enter = r));
+    return { on: false, entered, enter: () => enter() };
+  }, []);
+  useEffect(() => {
+    stage.on = on;
+    if (on) stage.enter();
+  }, [on, stage]);
   const own = useMemo(() => new URLSearchParams(location.search).get("blackhole") === "original", []);
   const base = useMemo<GargantuaParams>(() => {
     const f = isMobile ? getMobileFeatures() : DEFAULT_FEATURES;
@@ -84,8 +95,10 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
     engine.started.then(() => {
       if (alive && box?.querySelector("canvas")?.getContext("webgl2")?.isContextLost() !== false) lose();
     });
-    const t0 = last;
-    const cv = takeCanvas("station");
+    let t0 = last, begun = false;
+    const cv = takeCanvas("station"), early = !on;
+    if (early) unseen.add(cv);
+    void stage.entered.then(() => unseen.delete(cv));
     overlay.current?.appendChild(cv);
     let station: ReturnType<typeof createStation> | null = null;
     try {
@@ -110,13 +123,19 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
       staged = true;
     }).catch(noop);
     // One at a time: the engine draws once the station is prepared, then finds its pace unseen.
-    Promise.race([loaded, wait(3500)]).then(engine.go);
-    Promise.all([wait(500), Promise.race([engine.started, wait(7000)]).then(settled)]).then(() => alive && !lost && onReady());
+    const entered = stage.entered;
+    Promise.all([entered, Promise.race([loaded, entered.then(() => wait(3500))])]).then(engine.go);
+    Promise.all([entered.then(() => wait(early ? 100 : 500)), Promise.race([engine.started, entered.then(() => wait(7000))]).then(settled)]).then(() => alive && !lost && onReady());
     addEventListener("resize", size);
     addEventListener("pointermove", move, { passive: true });
     let plunge = 0;
     const loop = (now: number) => {
       raf = requestAnimationFrame(loop);
+      if (!stage.on) return;
+      if (!begun) {
+        begun = true;
+        t0 = last = now;
+      }
       const ms = now - last, dt = Math.min(0.05, ms / 1000), t = (now - t0) / 1000;
       // Let the black hole renderer adapt resolution once, inside the render pass.
       last = now;
@@ -157,13 +176,14 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
   }, []);
 
   return (
-    <div ref={frame} className="bh">
+    <div ref={frame} className="bh" style={on ? undefined : { visibility: "hidden" }}>
       <WebGLCanvas
         params={params}
         mouse={mouse}
         pixelRatio={ratio}
         onReady={engine.ready}
         startAfter={engine.clear}
+        hint={on}
         engine={own ? undefined : (Gargantua as unknown as new () => WebGLRenderer)}
         onMouseMove={noop}
         onMouseUp={noop}
