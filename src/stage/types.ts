@@ -29,8 +29,13 @@ export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
 export const SATURN_LEG = 260 / (260 + 100);
 /** The wormhole is first a flaw among the stars, far off, for 90 vh. */
 export const DISTANT = 90 / (215 + 90);
+/** Where each part of the farmhouse departure falls on its scroll. */
+export const LEAVE = { start: .125, back: .225, stop: .40, cut: .425, go: .455, lane: .655, by: .955 };
+
+/** Fastest playback in screen heights a second, where a scene has something heavy to move. */
+export const paceAt = (id: ActId, p: number) => id === "home" ? (p > .2 && p < .66 ? .52 : .72) : undefined;
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
-  { id: "home", label: "Homestead", vh: 145 },
+  { id: "home", label: "Homestead", vh: 420 },
   { id: "earth", label: "The Pursuit", vh: 640 },
   { id: "launch", label: "Liftoff", vh: 470 },
   { id: "orbit", label: "Endurance", vh: 940 },
