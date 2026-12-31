@@ -986,7 +986,7 @@ ${NOISE}
   }
 
   renderer.shadowMap.enabled = tier.name === "high";
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
 
   return {
     load,
