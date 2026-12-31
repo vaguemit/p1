@@ -37,7 +37,7 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     roar: 0.75 * between(p, 0.13, 0.2, 0.44, 0.8),
     hull: 0.2 * ease(p, 0.75, 1),
   }; },
-  orbit: (x) => { const p = orbitTime(x); return { hull: (0.26 + 0.08 * ease(p, 0.5, 0.7)) * (1 - ease(x, 0.92, 0.99)), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) + 0.2 * between(p, 0.875, 0.905, 0.985, 1) }; },
+  orbit: (x) => { const p = orbitTime(x); return { hull: (0.26 + 0.08 * ease(p, 0.5, 0.7)) * (1 - ease(x, 0.92, 0.99)), rumble: 0.14 * (1 - ease(p, 0.03, 0.12)) + 0.2 * between(x, 0.77, 0.80, 0.95, 0.975) }; },
   saturn: (p) => ({ hull: 0.10 * ease(p, 0.74, 1) }),
   wormhole: (x) => { const p = x / ARRIVED; return { hull: 0.22, rumble: 0.6 * between(p, 0.5, 0.72, 0.8, 0.95) + 0.16 * between(x, 0.83, 0.88, 0.95, 1) }; },
   water: (p) => ({
