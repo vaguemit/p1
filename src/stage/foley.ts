@@ -20,10 +20,11 @@ const PLACE: Record<ActId, (p: number) => Mix> = {
     };
   },
   earth: (p) => ({
-    leaves: 0.14 + 0.5 * between(p, 0.5, 0.56, 0.78, 0.9) + 0.2 * between(p, 0.19, 0.24, 0.45, 0.5),
-    engine: 0.25 * ease(p, 0.02, 0.12) + 0.6 * between(p, 0.19, 0.22, 0.72, 0.84),
+    leaves: 0.14 + 0.5 * between(p, 0.55, 0.59, 0.84, 0.9) + 0.2 * between(p, 0.22, 0.26, 0.45, 0.5),
+    engine: 0.42 * (1 - ease(p, 0.01, 0.06)) + 0.25 * ease(p, 0.09, 0.17) + 0.6 * between(p, 0.19, 0.235, 0.72, 0.84),
+    rumble: 0.34 * between(p, 0.44, 0.565, 0.595, 0.66), // the harvester, felt before it is alongside
     rpm: 0.35 + 0.4 * ((p * 7) % 1) * (1 - ease(p, 0.72, 0.8)),
-    drone: 0.18 * between(p, 0.0, 0.05, 0.1, 0.13) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
+    drone: 0.34 * between(p, 0.045, 0.075, 0.09, 0.13) + 0.3 * between(p, 0.25, 0.28, 0.3, 0.36) + 0.6 * between(p, 0.71, 0.76, 0.84, 0.97) + 0.16 * between(p, 0.4, 0.45, 0.66, 0.7),
     pan: Math.sin(p * 21) * 0.5,
     birds: 0.4 * (1 - ease(p, 0.05, 0.15)),
   }),

@@ -6,12 +6,12 @@ import * as THREE from "three";
 import { LEAVE, type ActFactory } from "@/stage/types";
 import { cue, passes } from "@/stage/cues";
 import { Ropes, SMOKE, coated, loadCloth, loadSmoke, punch, shake, weather } from "./effects";
-import { dustVeil, gust, ladderRack } from "./chase";
+import { ladderRack } from "./chase";
 import { Grade, NOISE, mapNoise, mapped, noiseTable, readyNoise, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, loadModel, makeRenderer, offset, ramp, retire, rng, steps, window4 } from "./kit";
 import { readAway } from "./files";
 import { HOUSE_SHADE, plantYard } from "./yard";
 import { createDeparture, type Departure } from "./departure";
-import { TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
+import { REAPER, TRACK, FIELD_LIGHT, FIELD_SKY, bakeAir, fogGLSL, plantField, reach } from "./field";
 
 const ROAD = 2.75, EDGE = 3.95, TOP = 2.0;
 const SKY = /* glsl */ `
@@ -734,51 +734,67 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const d = Math.min(x,.90), brake = clamp((x-.90)/.07);
     return home ? 0 : d*(128+32*d) + 185.6*.07*brake*(1-.5*brake);
   };
-  const AIR = .2, PLOUGH = .72, TURN = .515;
-  const CUTS = [.115, AIR, .375, .49, .545, .603, .652, .692, .78, .861];
-  /** The drone goes over before we see the field from above. */
-  const FLYBY = .038;
-  const HEADON = 1, FOLLOW = 2, WHEEL = 3, SIDE = 4, LEAVING = 5, FURROW = 6, INSIDE = 7, ABOVE = 8, NEARMISS = 9, OPEN = 10;
+  // We leave the farm behind the truck (to RISE), the drone goes over us (to FLYBY), and we come down out of the sky
+  // to meet the truck head on (to AIR). From there on we travel with it.
+  const RISE = .060, FLYBY = .098, AIR = .235, PLOUGH = .72, TURN = .515;
+  const CUTS = [.165, AIR, .375, .486, .525, .549, .652, .692, .848];
+  const HEADON = 1, FOLLOW = 2, WHEEL = 3, THREAT = 4, SIDE = 5, LEAVING = 6, INSIDE = 7, BREACH = 8, OPEN = 9;
   let view = -1;
   let take = -1;
   const AXLES = 3.47, spring: [number,number][] = [[0,0],[0,0],[0,0]]; // heave, pitch, roll and their speeds
   const rail = new Rail([
-    { p: 0, pos: [38, 33, 43], at: [-3.5, 0, -4.5], fov: 37 },
+    // from where the farmhouse left us: behind the truck, its tailgate close, the lane running on past it. It draws away
+    // and we climb after it until the whole country is laid out, one machine at work far down the lane.
+    { p: 0, pos: [2.45, 1.55, 6.6], at: [-.77, 1.6, -13], fov: 45 },
+    { p: .022, pos: [2.35, 1.95, 9.4], at: [-.5, 1.6, -13], fov: 43 },
+    { p: RISE - .0001, pos: [.9, 6.6, 18], at: [0, 2.2, -22], fov: 41 },
+    // the drone's own view of it, then down to the road to meet the truck head on, until it is past us
+    { p: RISE, pos: [38, 33, 43], at: [-3.5, 0, -4.5], fov: 37 },
     { p: FLYBY, pos: [38, 33, 43], at: [-3.5, 0, -4.5], fov: 37 },
-    { p: .073, pos: [31, 27, 37], at: [-3, 0, -2.5], fov: 37 },
-    // low on the road, the truck bearing down on us
-    { p: .112, pos: [10, 9, 24], at: [-1,1.6,0], fov: 35 },
-    { p: .145, pos: [2.55, 1.2, 15.5], at: [-.2, 1.2, 0], fov: 31, roll: .012 },
-    { p: AIR - .0001, pos: [2.3, .72, 7.4], at: [.1, 1.0, 0], fov: 41, roll: .02 },
-    { p: AIR, pos: [2.9, 6.6, 19.4], at: [0, 2.3, -15], fov: 43 },
-    { p: .29, pos: [1.0, 3.4, 13.2], at: [0, 1.9, -10], fov: 42 },
+    { p: .130, pos: [31, 27, 37], at: [-3, 0, -2.5], fov: 37 },
+    { p: .163, pos: [10, 9, 24], at: [-1, 1.6, 0], fov: 35 },
+    { p: .194, pos: [2.55, 1.2, 15.5], at: [-.2, 1.2, 0], fov: 31, roll: .012 },
+    { p: .222, pos: [2.05, .85, 5.2], at: [.2, 1.05, 0], fov: 44, roll: .02 },
+    { p: AIR - .0001, pos: [1.75, .98, 2.5], at: [.35, 1.02, -.4], fov: 50, roll: .02 },
+    // the same side of it: its door fills the frame, it pulls away from us, and the drone comes over our shoulder
+    { p: AIR, pos: [-1.8, .98, .3], at: [-.75, 1.06, -3.4], fov: 50, roll: -.02 },
+    { p: .262, pos: [-1.2, 1.9, 8.5], at: [0, 1.7, -9], fov: 44 },
+    { p: .295, pos: [1.0, 3.4, 13.2], at: [0, 1.9, -10], fov: 42 },
     { p: .34, pos: [-.55, 1.6, 10.4], at: [0, 1.5, -6], fov: 41 },
-    // beside the rear wheel, then level with the front one
+    // beside the rear wheel
     { p: .402, pos: [2.5, .62, 5.6], at: [-1.1, .86, -3], fov: 41, roll: .014 },
     { p: .462, pos: [2.62, .46, 3.7], at: [-.7, .78, -3], fov: 45, roll: .02 },
-    { p: .50, pos: [3.72, 1.25, .6], at: [-.4, .98, -.6], fov: 58 },
-    { p: .526, pos: [3.7, .72, -2.9], at: [-.4, .62, -1.7], fov: 52 },
-    { p: .552, pos: [4.8,2.5,4.6], at: [0,1,0], fov: 53 },
-    { p: .575, pos: [-1.2, 1.7, 8.6], at: [.3, 1.5, -3.1], fov: 45, roll: -.011 },
-    { p: .6029, pos: [-1.9, 1.5, 7.4], at: [.4, 1.35, -4], fov: 47, roll: -.02 },
-    // high behind it: one dark wake through a sea of leaves
-    { p: .603, pos: [-5.2, 9.4, 15.8], at: [1.6, 1.3, -3.5], fov: 47 },
-    { p: .6519, pos: [-4.0, 7.2, 13.2], at: [1.4, 1.5, -4], fov: 47, roll: .015 },
-    // among the plants ahead of it, just over the tassels
-    { p: .652, pos: [1.7, 3.7, -11.5], at: [0, 1.2, 0], fov: 36, roll: -.015 },
-    { p: .6919, pos: [.9, 2.85, -7.6], at: [0, 1.15, 0], fov: 43, roll: -.03 },
-    // over the tailgate at the height of the leaves, the drone running ahead
-    { p: .692, pos: [.5, 3.05, 7.7], at: [.35, 2.75, -9], fov: 50, roll: .015 },
+    { p: .4859, pos: [2.7, .5, 3.4], at: [-.7, .8, -3.1], fov: 46, roll: .02 },
+    // a longer lens from the same side: the machine has the road
+    { p: .486, pos: [-1.5, 1.95, 10.6], at: [-1.5, 1.75, -14], fov: 32 },
+    { p: .5249, pos: [-1.2, 1.7, 8.4], at: [-1.6, 1.6, -12], fov: 37, roll: -.01 },
+    // the front wheels go over
+    { p: .525, pos: [3.3, .66, -2.9], at: [-.4, .70, -1.7], fov: 52 },
+    { p: .5489, pos: [3.5, .72, -4.6], at: [-.3, .82, -1.3], fov: 50, roll: .02 },
+    // behind it as the head of the machine goes by, and up, until there is one dark wake through a sea of leaves
+    { p: .549, pos: [1.7, 1.9, 9.6], at: [-1.5, 1.4, -4], fov: 44 },
+    { p: .580, pos: [1.2, 2.1, 9.2], at: [-.7, 1.5, -3.5], fov: 46, roll: -.012 },
+    { p: .606, pos: [-.6, 3.9, 11.4], at: [.5, 1.4, -3.5], fov: 47, roll: -.015 },
+    { p: .634, pos: [-3.6, 8.2, 15.2], at: [1.4, 1.4, -3.6], fov: 47 },
+    { p: .6519, pos: [-4.0, 8.0, 14.4], at: [1.5, 1.5, -4], fov: 47, roll: .015 },
+    // down among the plants ahead of it: leaves, then the truck coming through them, and over us
+    { p: .652, pos: [1.5, 1.6, -12.4], at: [0, 1.35, 0], fov: 38, roll: -.015 },
+    { p: .664, pos: [1.7, 3.35, -10.6], at: [0, 1.25, 0], fov: 36, roll: -.015 },
+    { p: .682, pos: [1.0, 3.1, -7.4], at: [0, 1.35, 0], fov: 44, roll: -.02 },
+    { p: .6919, pos: [.45, 2.55, -4.2], at: [0, 1.6, 0], fov: 56, roll: -.03 },
+    // out from under its tail, the drone running ahead
+    { p: .692, pos: [.35, 2.45, 5.0], at: [.3, 2.2, -9], fov: 53, roll: .015 },
+    { p: .710, pos: [.4, 3.15, 7.8], at: [.3, 2.7, -9], fov: 50 },
     { p: .727, pos: [.3, 3.25, 8.2], at: [.3, 2.75, -9], fov: 50, roll: -.01 },
-    // then up, until it looks straight down on the path the truck leaves
+    // up, until it looks straight down on the path the truck leaves, and down again behind it as the light opens ahead
     { p: .754, pos: [0, 19, 8.6], at: [0, 0, 1.2], fov: 41, roll: .04 },
-    { p: .7799, pos: [0, 15.5, 7.4], at: [0, 0, .6], fov: 42, roll: -.03 },
-    // close behind as the harvester comes through the rows
-    { p: .78, pos: [-.9, 2.35, 7.6], at: [-1.1, 1.45, -3.5], fov: 47, roll: -.02 },
-    { p: .822, pos: [-.5, 2.2, 6.5], at: [-1.0, 1.4, -3.5], fov: 50, roll: .025 },
-    { p: .8609, pos: [.5, 2.0, 6.0], at: [0, 1.35, -4], fov: 50 },
-    // alongside on the dry ground
-    { p: .861, pos: [7.2, .82, -10.5], at: [.2, 1.45, 0], fov: 40, roll: -.012 },
+    { p: .775, pos: [0, 17, 8.2], at: [0, 0, .4], fov: 42, roll: -.01 },
+    { p: .806, pos: [.3, 7.2, 12.4], at: [0, 1.4, -6], fov: 46 },
+    { p: .830, pos: [.5, 2.7, 8.4], at: [0, 1.5, -6], fov: 49, roll: .02 },
+    { p: .8479, pos: [.4, 1.9, 6.4], at: [0, 1.35, -4], fov: 50 },
+    // outside, facing the wall of corn, before it breaks
+    { p: .848, pos: [7.0, .82, -14.5], at: [.4, 1.6, -3], fov: 40, roll: -.012 },
+    { p: .868, pos: [7.8, .82, -9.4], at: [.1, 1.5, -.6], fov: 39 },
     { p: .886, pos: [9.2, .86, -2.6], at: [0, 1.45, -.3], fov: 39 },
     { p: .908, pos: [8.6, 1.0, 1.9], at: [0, 1.40, -.7], fov: 41 },
     { p: .938, pos: [2.2, 2.5, 9.4], at: [.4, 1.25, -4], fov: 44, roll: .02 },
@@ -788,28 +804,28 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     { p: .992, pos: [-.62, 2.2, -1.12], at: [7.33, 1.75, -7.17], fov: 47 },
     { p: 1, pos: [-.66, 1.98, -1.22], at: [7.29, 1.70, -7.27], fov: 46 },
   ]);
-  const shift = steps([[0, 0], [AIR, 0], [AIR + .0001, .1], [.34, .1], [.405, -.1], [.46, -.1], [.51, 0], [1, 0]]);
+  const shift = steps([[0, 0], [AIR, 0], [.262, .1], [.34, .1], [.405, -.1], [.4859, -.1], [.486, 0], [1, 0]]);
   const fwd = new THREE.Vector3();
   const cA = new THREE.Color(), cB = new THREE.Color();
   const tri = (out: THREE.Color, d: number, ...[a,b,c]: [number,number,number]) => (d < 1 ? out.set(a).lerp(cB.set(b), d) : out.set(b).lerp(cB.set(c), d - 1));
 
   const lift: number[] = [];
   const wheels = ["wheel_FL","wheel_FR","wheel_RL","wheel_RR"];
-  let combine: THREE.Group | undefined, veil: ReturnType<typeof dustVeil> | undefined;
+  let combine: THREE.Group | undefined;
+  const reaper: { wheels: [THREE.Object3D, number][]; reel?: THREE.Object3D } = { wheels: [] };
   function pose(dt: number, t: number) {
 
-    const next = home ? 1 : p < AIR ? 0 : p < PLOUGH ? 1 : 2, cut = (next === 0) !== (take === 0) || take < 0, dir = next === 0 ? -1 : 1;
+    const next = home ? 1 : p < RISE ? 1 : p < AIR ? 0 : p < PLOUGH ? 1 : 2, cut = (next === 0) !== (take === 0) || take < 0, dir = next === 0 ? -1 : 1;
     take = next;
     const X = drive(p), S = dir * X;
     const dS = cut ? 0 : S - lastS;
     const seen = home ? 0 : CUTS.reduce((n, c) => n + (p >= c ? 1 : 0), 0);
     const angled = shot < LEAVE.cut ? 0 : shot < LEAVE.lane ? 1 : 2;
-    if (cut || (seen !== view && seen >= FURROW) || (home && angled !== angle)) grade.cut();
+    if (cut || (seen !== view && Math.max(seen, view) >= THREAT) || (home && angled !== angle)) grade.cut();
     angle = angled;
     view = seen;
     u.uDir.value = dir;
     u.uLane.value = EDGE;
-    u.uCross.value = take === 0 ? S - 18 : S - 126;
     slid = dS;
     lastS = S;
     const v = clamp(Math.abs(dS) / Math.max(dt, 1e-3) / 17);
@@ -817,12 +833,15 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     u.uS.value = S;
     const turn = take !== 0 && !home ? X - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
+    // the harvester works steadily towards us, and is alongside just as the truck has swung clear of its head
+    u.uCross.value = take === 0 || home ? -1e4 : REAPER.pace * (turn - REAPER.meet);
     if (combine && !home) {
-      if (take === 0) combine.position.set(-74, 1.2, u.uCross.value + 14);
-      else combine.position.set(7.6, .015, u.uCross.value); // it works towards us along its own strip
-      combine.scale.setScalar(take === 0 ? 5.85 : 7);
-      combine.rotation.y = take === 0 ? 1.4 : 0;
-      combine.visible = take === 0 || (combine.position.z > -95 && combine.position.z < 34 && view !== FURROW && !(p > .692 && p < .735));
+      combine.position.set(REAPER.x, .015, u.uCross.value);
+      combine.visible = take !== 0 && combine.position.z < 90;
+      // its wheels roll the ground it covers, and the reel sweeps the crop in a little faster than it drives
+      const gone = turn * (REAPER.pace - 1);
+      for (const [o, r] of reaper.wheels) o.rotation.x = gone / r;
+      if (reaper.reel) reaper.reel.rotation.x = gone * 2.4 + t * .9 * u.uWake.value;
     }
     const speed = dt && !cut ? v : 0;
     u.uWake.value = dt && !cut ? lerp(u.uWake.value,speed,1-Math.exp(-dt*13)) : 0;
@@ -876,7 +895,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     if (b && lift.length === 4) {
       const [fl,fr,rl,rr] = lift as [number,number,number,number];
       // where the springs would come to rest: over the wheels, leaning out of the bend, squatting as it speeds up
-      const aim = [(fl+fr+rl+rr)/4, (rl+rr-fl-fr)/2/AXLES - .035*clamp(v-go,-1,1) + .03*window4(turn,8,11,14,20) + .052*window4(p,.9,.925,.952,.982), (fl+rl-fr-rr)/2/1.8 - clamp(side*.0078,-.075,.075)];
+      const aim = [(fl+fr+rl+rr)/4, (rl+rr-fl-fr)/2/AXLES - .035*clamp(v-go,-1,1) + .03*window4(turn,8,11,14,20) + .042*window4(turn,-7,-3,2,7) + .052*window4(p,.9,.925,.952,.982), (fl+rl-fr-rr)/2/1.8 - clamp(side*.0078,-.075,.075)];
       if (dt === 0 || cut) spring.forEach((q,i) => { q[0] = aim[i]!; q[1] = 0; });
       else for (let left = Math.min(dt,.05); left > 0; left -= 1/240) spring.forEach((q,i) => {
         const h = Math.min(left,1/240), w = i ? 11.5 : 10; // about 1.7 bounces a second, damped
@@ -888,43 +907,43 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       b.rotation.z = spring[2]![0];
     }
     // Shallow descending S-turn, passing close enough to read the wing planform.
-    const chase = ramp(p, .1, .33), leave = ramp(p, .84, 1);
+    const chase = ramp(p, .245, .345), leave = ramp(p, .84, 1);
     const bank = .33*Math.cos(p*10.3+.32) + .12*Math.sin(t*.48) + .32*leave;
     const narrow = 1 - ramp(W/H,.5,1.45);
     drone.position.set(
       truck.position.x + (3.65*Math.sin(9*p+.7) + Math.sin(t*.4)*.45)*(1-.7*narrow) + leave*30,
-      lerp(15.7, 5.84, chase) + .81*window4(p,.45,.54,.62,.72) + 1.9*ramp(p,.68,.692) + Math.sin(t*.57+1)*.22 + leave*26,
-      lerp(-29, -13, chase) + Math.sin(t*.33)*.77 - leave*70 - narrow*21 - 17*ramp(p,.68,.692),
+      lerp(10.5, 5.84, chase) + .81*window4(p,.45,.54,.62,.72) + 1.9*ramp(p,.68,.692) + Math.sin(t*.57+1)*.22 + leave*26,
+      lerp(27, -13, chase) + Math.sin(t*.33)*.77 - leave*70 - narrow*21 - 17*ramp(p,.68,.692),
     );
     drone.rotation.set(.075 - .15*chase - .12*leave, Math.PI - .51*Math.cos(9*p+.7) - leave*.4, bank, "YXZ");
-    drone.scale.setScalar(home ? 1 : lerp(.62,1,ramp(p,.06,.15))); // from this height it is a small thing over the field
+    drone.scale.setScalar(home ? 1 : take === 0 ? lerp(.62,1,ramp(p,.12,.2)) : 1); // from this height it is a small thing over the field
     if (take === 0) {
       // level beside the truck, over the crop
-      const s = p / AIR;
+      const s = (p - RISE) / (AIR - RISE);
       drone.position.set(lerp(lerp(-13.5, -9.5, s), -5.5, narrow) + .5*Math.sin(t*.4), 5.2 + .3*Math.sin(t*.57), lerp(lerp(14, 16.5, s), 5, narrow) + .6*Math.sin(t*.33)); // low on the left, level with the truck
       drone.rotation.set(-.02, .06*Math.sin(t*.5), .10*Math.sin(t*.48+1), "YXZ");
     }
-    const over = window4(p,.727,.75,.7799,.78);
+    const over = window4(p,.727,.75,.775,.81);
     if (over > 0) {
       const s = ramp(p, .74, .78);
       drone.position.lerp(warm.set(truck.position.x + 9.4 - 1.2*s, 5.2, lerp(5.5, -4.5, s)), over);
       drone.rotation.set(lerp(drone.rotation.x,-.02,over), lerp(drone.rotation.y,Math.PI + yaw*.6,over),
         lerp(bank,.16*Math.sin(t*.5) + 8*bend,over), "YXZ");
     }
-    if (!home && p < FLYBY) {
+    if (take === 0 && p < FLYBY) {
       // Heard before it is seen: low over the lens, black against the sky, from right to left.
-      const s = p / FLYBY;
+      const s = (p - RISE) / (FLYBY - RISE);
       drone.position.set(lerp(5.2, -8.5, s) + 32, lerp(8.8, 7.0, s) + .2*Math.sin(t*.7), lerp(1.5, -13, s) + 40);
       drone.rotation.set(.10, Math.PI + .72, .30 + .10*Math.sin(t*.5), "YXZ");
       drone.scale.setScalar(1);
     }
     u.uAir.value.copy(drone.position);
     if (home) depart(dt, t);
-    drone.visible = !home;
+    drone.visible = !home && p >= RISE;
     house.position.set(0, 0, u.uHouse.value);
     house.visible = home;
     if (home) for (const m of glow) m.emissiveIntensity = m.name === "tail" ? .12 + .85 * lamps.tail + 3.2 * lamps.brake : m.name === "head" ? .05 + 1.5 * lamps.head : .1 + lamps.head;
-    else for (const m of glow) m.emissiveIntensity = (m.name === "tail" ? .1 * (1.2 + 3.4*ramp(p,.905,.918)) : .16);
+    else for (const m of glow) m.emissiveIntensity = (m.name === "tail" ? .1 * (1.2 + 3.4*Math.max(ramp(p,.905,.918), window4(turn,-8,-6,3,6))) : .16);
 
     sun.position.copy(u.uSun.value).multiplyScalar(42);
     sun.position.y = Math.max(sun.position.y, 2.2);
@@ -1084,9 +1103,25 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       const [[tm, dm, hm, maize, plants, texture, machine, linen]] = await Promise.all([assets, prepareLight()]);
       if (machine) {
         combine = machine.model;
-        combine.scale.setScalar(5.85);
-        combine.rotation.y = home ? -.94 : -.22;
-        combine.position.set(home ? 13.1 : -6.7, .015, home ? -16 : -116);
+        combine.scale.setScalar(1);
+        if (!home) {
+          // give the wheels and the reel their own axles, so that they can turn
+          combine.updateMatrixWorld(true);
+          const turning: THREE.Object3D[] = [];
+          combine.traverse((o) => { if (/^(Wheel_(FL|FR|BL|BR)|Body_3)_Textures/.test(o.name)) turning.push(o); });
+          for (const o of turning) {
+            const box = new THREE.Box3().setFromObject(o), axle = new THREE.Group();
+            box.getCenter(axle.position);
+            combine.add(axle);
+            axle.updateMatrixWorld(true);
+            axle.attach(o);
+            if (o.name.startsWith("Wheel")) reaper.wheels.push([axle, (box.max.y - box.min.y) / 2 * 7]);
+            else reaper.reel = axle;
+          }
+        }
+        combine.scale.setScalar(home ? 5.85 : 7);
+        combine.rotation.y = home ? -.94 : 0;
+        combine.position.set(home ? 13.1 : REAPER.x, .015, home ? -16 : -116);
         eachMesh(combine, (mesh,mat) => {
           mesh.castShadow = mesh.receiveShadow = tier.name === "high";
           mat.metalness = .16;
@@ -1144,7 +1179,6 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }
       truck.add(tm);
       if (home) scene.add((leaving = createDeparture(u, `${NOISE}${SKY}${LIGHT}`, tier.density)).group);
-      if (!home) scene.add((veil = dustVeil(u)).mesh);
       dm.scale.setScalar(1.14);
       drone.add(dm);
       house.add(hm);
@@ -1297,35 +1331,36 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         cam.rotateZ(.012 * Math.sin(t * 23) * u.uWake.value * (angle === 1 ? .35 : ramp(shot, .9, .95)));
         cam.updateProjectionMatrix();
       }
-      if (!home && p < FLYBY) {
+      if (take === 0 && p < FLYBY) {
         // on our back in the rows, looking up
-        const s = p / FLYBY;
+        const s = (p - RISE) / (FLYBY - RISE);
         cam.position.set(32, 1.15, 40);
         cam.lookAt(32 + lerp(3.4, -4.6, s), 1.15 + 6.2, 40 + lerp(-3, -10, s));
         cam.rotateZ(-.16);
         cam.fov = 58 + 14 * clamp(1.2 - cam.aspect);
         cam.updateProjectionMatrix();
-      } else if (!home && p >= .603) {
-        cam.position.x += truck.position.x;
       } else if (!home && p > TURN) {
-        const follow = ramp(p,TURN,.575);
+        // swung wide by the turn at first, then settling in directly behind
+        const follow = (p < .525 ? 0 : ramp(p,TURN,.575)) * (1 - ramp(p,.58,.64)), wide = view === LEAVING ? 1 - ramp(p,.58,.64) : 0;
         const turn = clamp(u.uTurnDistance.value/30);
-        const lag = 4*turn*(1-turn);
+        const lag = 4*turn*(1-turn)*wide;
         const narrow = clamp(1.2-cam.aspect);
-        cam.position.x += truck.position.x - lag*(1.9-1.3*narrow);
+        // the camera at the front wheel stands still beside the lane; the others travel with the truck
+        cam.position.x += (view === SIDE ? 0 : truck.position.x) - lag*(1.9-1.3*narrow);
         cam.position.y += follow*(.65 + .85*lag);
         cam.rotateY(-lag*(.17-.074*narrow));
         cam.rotateX(-.13*follow);
       }
       if (!home && cam.aspect < 1) {
-        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (view === FOLLOW ? ramp(p, AIR, .3) : view === LEAVING || view === FURROW || view === NEARMISS ? 1 : view === OPEN ? ramp(p, .925, .945) - ramp(p, .96, .98) : 0);
+        cam.position.z += 3.6 * clamp((1 - cam.aspect) * 2) * (take !== 0 && p < RISE || view === THREAT ? 1 : view === FOLLOW ? ramp(p, AIR, .3) : view === LEAVING || view === BREACH && p > .8 ? 1 : view === OPEN ? ramp(p, .925, .945) - ramp(p, .96, .98) : 0);
         // beside the truck the corn is still close behind, so a tall screen steps away sideways instead
         if (view === OPEN) cam.position.x += 3.4 * clamp((1 - cam.aspect) * 2) * (1 - ramp(p, .915, .94));
+        if (view === SIDE) { cam.fov += 16 * clamp((1 - cam.aspect) * 2); cam.rotateY(.10 * clamp((1 - cam.aspect) * 2)); cam.updateProjectionMatrix(); }
         cam.updateMatrixWorld();
       }
       if (!home) {
         // the lens opens with speed, and rough ground reaches cameras that ride close to the truck
-        const close = view === HEADON || view === WHEEL || view === SIDE || view === INSIDE || view === NEARMISS ? 1 : .25, s = shake(t, u.uWake.value, .0035*close*(1+clamp(p > TURN ? 1.2 : 0)));
+        const close = view === HEADON || view === WHEEL || view === SIDE || view === INSIDE ? 1 : .25, s = shake(t, u.uWake.value, .0035*close*(1+clamp(p > TURN ? 1.2 : 0)));
         cam.rotateY(s.x);
         cam.rotateX(s.y);
         punch(cam, 3*u.uWake.value*u.uWake.value, s.roll);
@@ -1340,7 +1375,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         u.uFwd.value.copy(fwd);
         cam.updateMatrixWorld();
         u.uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
-        field?.cull(cam, u.uS.value, false, u.uRear.value > 0);
+        field?.cull(cam, u.uS.value, false, u.uRear.value > 0, u.uCross.value);
       } else {
         farmVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
         if (!lastFarmVP.equals(farmVP)) {
@@ -1361,26 +1396,25 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       }
       grade.shine(cam, u.uSun.value, home ? 0.05 : 0.02 + .05*ramp(p,.965,1), home ? 0.045 : 0.03);
       g.uHalation!.value = home ? 0.1 : 0.05;
-      g.uFade!.value = home ? 0 : window4(p, FLYBY-.006, FLYBY-.0005, FLYBY+.0005, FLYBY+.008);
-      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (home ? 0 : p < FLYBY ? .30 : .30*window4(p,.55,.60,.78,.80) + .22*window4(p,.78,.79,.86,.861) + .30*ramp(p,.915,.945) + .2*(1-ramp(p,.08,.15)));
+      g.uFade!.value = 0;
+      const sky = take === 0 && p < FLYBY;
+      g.uExposure!.value = lerp(1.0, 1.08, clamp(u.uDay.value)) - (take === 1 && !home ? .10 * window4(p, .40, .50, .56, .62) : 0) - (home ? 0 : sky ? .30 : .30*window4(p,.55,.60,.78,.82) + .22*window4(p,.78,.82,.8475,.848) + .30*ramp(p,.915,.945) + (take === 0 ? .2*(1-ramp(p,.13,.2)) : 0));
       g.uBloom!.value = lerp(0.12, 0.34, clamp(u.uDay.value));
-      g.uVignette!.value = lerp(0.18, 0.29, open) + (!home && p < FLYBY ? .16 : 0);
-      g.uSat!.value = home ? 1 : p < FLYBY ? .9 : take === 1 ? .94 : .86; // the two high shots are duller, as from a drone
+      g.uVignette!.value = lerp(0.18, 0.29, open) + (sky ? .16 : 0);
+      g.uSat!.value = home ? 1 : sky ? .9 : take === 1 ? .94 : .86; // the two high shots are duller, as from a drone
       g.uGrain!.value = 0.006;
       if (!home) {
         // flying low and fast behind the truck: the crop near the edges rushes past, the truck stays sharp
-        g.uStreak!.value = view === FURROW || view === NEARMISS || p > .692 && p < .73 ? .042 * u.uWake.value : 0;
-        const blind = gust(p);
-        veil?.set(blind, cam.aspect);
-        g.uOcclude!.value = .85 * (1 - blind); // shade worked out from the depth would show through the dust
-        g.uBounce!.value = .35 * (1 - blind);
+        g.uStreak!.value = view === LEAVING && p > .6 || view === BREACH && (p < .73 || p > .815) ? .042 * u.uWake.value : 0;
+        g.uOcclude!.value = .85;
+        g.uBounce!.value = .35;
         u.uClear.value = ramp(p, .85, .92);
         warm.copy(truck.position).setY(1.2).project(cam);
         (g.uStreakAt!.value as THREE.Vector2).set(warm.x * .5 + .5, warm.y * .5 + .5);
       }
       // a colder, deeper sky under the drone; a yellow one over the water at the end
       const gold = home ? 0 : ramp(p, .965, .995);
-      if (!home && p < FLYBY) (g.uGain!.value as THREE.Color).setRGB(.60, .94, 1.04);
+      if (sky) (g.uGain!.value as THREE.Color).setRGB(.60, .94, 1.04);
       else (g.uGain!.value as THREE.Color).setRGB(1 + .04*gold, .99 - .01*gold, home ? .955 : 1 - .24*gold);
       g.uFocus!.value = Math.max(2, cam.position.distanceTo(truck.position) - 2.3);
       if (home) g.uFocus!.value = angle ? Math.max(3, cam.position.distanceTo(truck.position) - 1.5) : lerp(cam.position.distanceTo(house.position), cam.position.distanceTo(truck.position), ramp(shot, LEAVE.back, LEAVE.stop));
