@@ -42,7 +42,7 @@ const horizon = /* glsl */ `
   uniform vec3 sun; uniform float away, glare;
   vec3 night(vec3 d) {
     float s = max(dot(d,sun),0.);
-    return vec3(.0012,.0019,.0035) + vec3(.79,.9,1.)*(.55*star(d,58.) + .30*star(d.zxy,121.))*(1.-.9*glare)
+    return vec3(.0012,.0019,.0035) + vec3(.79,.9,1.)*(.55*star(d,58.) + .30*star(d.zxy,121.))*(1.-.9*glare)*(1.-.5*smoothstep(20.,60.,away))
       + glare*(vec3(1.,.93,.82)*(smoothstep(.99972,.99986,s)*16. + pow(s,1800.)*2.6) + vec3(.62,.70,1.)*(pow(s,130.)*.22 + pow(s,22.)*.03));
   }
   vec3 landscape(vec2 uv) {
@@ -293,6 +293,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
   const renderer = makeRenderer(canvas,tier), grade = new Grade(renderer,tier);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42,1,.5,3000);
   const gate = new THREE.Vector2(), progress = { value: 0 }, look = { value: new THREE.Matrix3() };
+  const warmth = new THREE.Color(0xfff4de), chill = new THREE.Color(0xeaf1ff);
   const key = new THREE.DirectionalLight(0xfff4de,5.1), bounce = new THREE.DirectionalLight(0x9cc4ff,1.7), middle = new THREE.Object3D();
   const up = new THREE.Vector3(0,-1,0);
   key.target = bounce.target = middle;
@@ -403,7 +404,8 @@ export const createOrbit: ActFactory = (canvas, tier) => {
         const e = lost*lost*(3-2*lost);
         away.value = 60;
         cam.rotation.set(lerp(.20,.12,e),lerp(-.30,-.16,e),lerp(-.34,.10,e));
-        const far = 118*Math.pow(46,Math.pow(lost,1.15))*lerp(1,1.6,narrow);
+        // Most of the going is done early. After that it is small, and only slowly smaller.
+        const far = 118*Math.pow(17,1-Math.pow(1-lost,1.6))*lerp(1,1.25,narrow);
         const across = lerp(-.30,.26,ramp(lost,0,.8))*(1-.7*narrow), high = lerp(-.16,.20,ramp(lost,.05,.9));
         cam.position.set(-across*gate.x,-high*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
         range = 0;
@@ -428,7 +430,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
         cam.position.set(-across*gate.x,-high*gate.y,1).multiplyScalar(far).applyQuaternion(cam.quaternion);
         range = 0;
       }
-      // the drift ends more than five kilometres off, on a phone nine
+      // the drift ends two kilometres off
       const depth = lost > 0 ? 16000 : 3000;
       if (cam.far !== depth) { cam.far = depth; cam.near = lost > 0 ? 4 : .5; cam.updateProjectionMatrix(); }
       cam.updateMatrixWorld();
@@ -437,8 +439,11 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       (leg === 5 ? (lost > 0 ? key.position.set(-.86,.42,.30) : key.position.set(-.35,.45,.82)).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).applyAxisAngle(zed,leg === 3 && dock.riding(q) ? spin() : 0).multiplyScalar(90).add(middle.position);
       bounce.position.copy(middle.position).add(up);
       bounce.intensity = leg >= 4 ? .5*(1-.8*leave)*(1-lost) : 1.7;
-      key.intensity = 5.1*(1-.15*lost);
-      scene.environmentIntensity = lost > 0 ? lerp(.30,.12,lost) : .75;
+      // out here there is one hard, cold light and nothing to soften it
+      const cold = ramp(lost,0,.35);
+      key.color.copy(warmth).lerp(chill,cold);
+      key.intensity = 5.1 + 4.4*cold;
+      scene.environmentIntensity = lost > 0 ? lerp(.30,.05,cold) : .75;
       middle.updateMatrixWorld();
       grade.u.uFade!.value = 0;
       // the lens settles on the seal as the craft meet
