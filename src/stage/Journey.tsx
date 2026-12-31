@@ -11,6 +11,7 @@ import { Reins } from "./reins";
 import { ACTS, ROOM_POINTS, paceAt, surfaceTime, type Act, type ActFactory, type ActId } from "./types";
 import { detectTier, webglWorks, type Tier } from "./tier";
 import { keepCanvas, takeCanvas } from "./surface";
+import { holdAt, turnOn } from "@/acts/spin";
 import { forgetAttempts, lastAttempt, saveAttempt } from "./attempt";
 import type { Score } from "./sound";
 
@@ -357,6 +358,7 @@ export function Journey() {
         const on = held && cover > 0 && ready.current, e = cover * cover, over = Math.min(.05, (push[0] - 1) * .4);
         put(host.current, "transform", on ? `scale(${(1 + over * e).toFixed(4)}) translateY(${(-Math.sign(push[1]) * way * over * 45 * e).toFixed(3)}%)` : "none");
       }
+      if (freeze) holdAt(p * 12); else turnOn(dt);
       if (ready.current && live.current) {
         t += dt;
         live.current.setProgress(p);
