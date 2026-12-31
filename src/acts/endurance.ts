@@ -6,11 +6,18 @@
 import * as THREE from "three";
 import { weather } from "./effects";
 import { clamp, eachMesh, lerp, loadLocal, ramp } from "./kit";
-import { AXLE, STERN } from "./ranger";
+import { engines, type Nozzles } from "./plume";
+import { AXLE, OUTLETS, STERN } from "./ranger";
+import { spin } from "./spin";
 import type { Tier } from "@/stage/tier";
 
 /** Where the front port's face lies along the axis, in the model's own metres. */
 export const PORT = 10.09;
+/** The main drive in the supplied model: three bells in each of four modules of the wheel. */
+export const DRIVE: Nozzles = {
+  at: ([[-11.58,18.91],[-10.26,18.29],[-11.53,17.4],[11.06,19.67],[9.74,18.91],[11.01,18.15],[-11.25,-16.92],[-10.02,-17.77],[-11.44,-18.44],[11.06,-16.55],[9.74,-17.3],[11.06,-18.06]] as const).map(([x,y]) => [x,y,4.62] as const),
+  half: [.52,.52], forward: true, long: 30, wide: 5, deep: .85, hot: 0xd4e4ff, cool: 0x6c93e6, power: .6, light: [70,260],
+};
 
 export async function loadEndurance(tier: Tier): Promise<THREE.Group> {
   const asset = await loadLocal("ring");
@@ -51,7 +58,9 @@ const away = (p: number, gate: THREE.Vector2) =>
  * each vertex is drawn where its bent ray arrives: seen from n radii outside,
  * a point l radii inside shrinks towards the axis by (n+l)/(n+l+nl).
  */
-export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Group) {
+export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Group, lamp?: THREE.PointLight) {
+  const uT = { value: 0 }, own = engines(OUTLETS, uT, lamp);
+  ranger.add(own.root);
   const body = new THREE.Group(), centre = { value: new THREE.Vector3() }, touch = { value: new THREE.Vector4(0, 0, 1, 0) };
   ranger.position.set(0, -AXLE, PORT + STERN);
   model.add(ranger);
@@ -86,27 +95,56 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
     };
     mat.customProgramCacheKey = () => key + "passage";
   });
-  const detach = new THREE.Vector3(), inverse = new THREE.Quaternion();
+  const start = new THREE.Vector3(), end = new THREE.Vector3(), hold = new THREE.Vector3(), way = new THREE.Vector3(), axis = new THREE.Vector3(), mid = new THREE.Vector3();
+  const facing = new THREE.Quaternion(), swing = new THREE.Quaternion(), whole = new THREE.Quaternion(), pose = new THREE.Euler(.20, -.88, .12, "YXZ");
   const from = new THREE.Vector2(), to = new THREE.Vector2(), aim = new THREE.Vector2(), at = new THREE.Vector2();
   const eye = new THREE.Vector3(), mark = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), seat = new THREE.Matrix4();
+  const dock = () => { ranger.position.set(0, -AXLE, PORT + STERN); ranger.quaternion.identity(); own.set(0); };
   return {
-    body, touch,
+    body, touch, warm: () => own.warm(),
     /** Still a long way off: a bright grain crossing the stars towards a small flaw in them. */
     adrift(k: number, t: number, gate: THREE.Vector2) {
-      ranger.position.set(0, -AXLE, PORT+STERN);
-      ranger.rotation.y = 0;
+      dock();
       centre.value.set(0, 0, -1e5);
       touch.value.w = 0;
       body.scale.setScalar(1);
       body.position.set(lerp(.62, .06, k) * gate.x, lerp(-.13, .02, k) * gate.y, -1).multiplyScalar(lerp(1500, 2050, k));
       body.rotation.set(-.3, .75, .1, "YXZ");
-      model.rotation.z = -.11 * t - 1.2 * k;
+      model.rotation.z = spin();
+    },
+    /**
+     * Out in the new system. Call after update(1): from there we fly up to the ship without a cut, the Ranger
+     * slips off the port along the axis it was docked on, still carrying the ship's turn, then burns for the planet.
+     */
+    depart(k: number, t: number, gate: THREE.Vector2) {
+      const tall = clamp((1.2 - gate.x / gate.y) / .7), e = smooth(clamp(k / .40)), on = clamp((k - .40) / .60);
+      uT.value = t;
+      centre.value.set(0, 0, -1e5);
+      touch.value.w = 0;
+      const from = -body.position.z, far = from * Math.pow(lerp(84, 185, tall) / from, e) + 34 * on * on;
+      aim.set(body.position.x, body.position.y).divideScalar(from).lerp(at.set(lerp(.36, .10, tall) * gate.x, lerp(.10, .26, tall) * gate.y), e);
+      aim.x += .10 * gate.x * on * on;
+      body.position.set(aim.x, aim.y, -1).multiplyScalar(far);
+      body.quaternion.slerp(facing.setFromEuler(pose), e);
+      whole.multiplyQuaternions(body.quaternion, model.quaternion);
+      if (on <= 0) return;
+      // Springs give it a slow push. The engines light once it is clear, and from then on it only gains speed.
+      axis.set(0, 0, 1).applyQuaternion(body.quaternion);
+      start.copy(axis).multiplyScalar(PORT + STERN).add(body.position);
+      mid.copy(axis).multiplyScalar(40).add(start);
+      end.set(-.47 * gate.x, -.52 * gate.y, -1).multiplyScalar(640);
+      const s = .09 * ramp(on, 0, .55) + .91 * Math.pow(clamp((on - .32) / .68), 2.6), n = 1 - s;
+      hold.set(0, 0, 0).addScaledVector(start, n * n).addScaledVector(mid, 2 * n * s).addScaledVector(end, s * s);
+      way.set(0, 0, 0).addScaledVector(start, -2 * n).addScaledVector(mid, 2 * n - 2 * s).addScaledVector(end, 2 * s).normalize();
+      facing.multiplyQuaternions(swing.setFromUnitVectors(axis, way), whole);
+      hold.add(way.set(0, -AXLE, 0).applyQuaternion(facing)).sub(body.position);
+      whole.invert();
+      ranger.position.copy(hold.applyQuaternion(whole));
+      ranger.quaternion.multiplyQuaternions(whole, facing);
+      own.set(ramp(on, .32, .42));
     },
     update(p: number, t: number, gate: THREE.Vector2) {
-      // Depart along the collar axis before banking away toward the sea.
-      const release = ramp(p,.91,1);
-      ranger.position.set(0, -AXLE, PORT+STERN+24*release);
-      ranger.rotation.y = -.65*release;
+      dock();
       body.scale.setScalar(1);
       const D = away(p, gate), n = D - 1, still = 1 - ramp(p, 0, .74);
       to.set(.19 * gate.x * still, -.04 * still);
@@ -143,13 +181,7 @@ export function passage(scene: THREE.Scene, model: THREE.Group, ranger: THREE.Gr
       // It banks in, then lines its axis up with the mouth.
       const turn = 1 - ramp(p, .05, .56);
       body.rotation.set(-.16 - .42 * turn, .22 + .62 * turn, .12 * turn, "YXZ");
-      model.rotation.z = -.11 * t - 1.9 * p;
-      if (release > 0) {
-        // Leave the spinning frame after clearing the port. Aim inside the portrait gate too.
-        inverse.multiplyQuaternions(body.quaternion, model.quaternion).invert();
-        detach.set(-.59*gate.x, -.52*gate.y, .67).multiplyScalar(s*MOUTH*release*release);
-        ranger.position.add(detach.applyQuaternion(inverse));
-      }
+      model.rotation.z = spin();
       // the mouth ripples outwards from the hull while the ship is passing through it
       const through = (p - ENTER) / .1;
       touch.value.set(at.x, at.y, 24 / MOUTH / Math.max(n, .2), through > -.35 && through < 1.6 ? Math.exp(-2.2 * Math.max(0, through)) * ramp(through, -.35, .1) : 0);

@@ -12,6 +12,7 @@ import { PORT } from "./endurance";
 import { NOISE, Rail, clamp, eachMesh, ramp, rng, window4 } from "./kit";
 import { AXLE, STERN } from "./ranger";
 import { CUT } from "./separation";
+import { spin } from "./spin";
 import type { Tier } from "@/stage/tier";
 
 const TOUCH = .885, LOCK = .965;
@@ -50,12 +51,13 @@ const SCORCH = {
 };
 
 export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; station: THREE.Group; port: THREE.Group | null }, tier: Tier) {
-  const rig = new THREE.Group(), { lander, station } = craft, seat = new THREE.Group();
+  const rig = new THREE.Group(), { lander, station } = craft, seat = new THREE.Group(), free = new THREE.Group();
   station.position.z = -1.12 - PORT; // its port face meets the back of the collar
   // the Ranger hangs from its own port, so tilting it pivots about the seal
   lander.position.set(0,-AXLE,STERN+1.3);
   seat.add(lander);
-  rig.add(station,seat);
+  rig.add(station,free);
+  free.add(seat);
 
   // ---------- burn marks beside the jets, as their own decals ----------
   if (tier.name !== "low") {
@@ -190,14 +192,18 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
   rig.visible = false;
   scene.add(rig);
 
-  const at = new THREE.Vector3(), pos = new THREE.Vector3();
+  const at = new THREE.Vector3(), pos = new THREE.Vector3(), axis = new THREE.Vector3(0,0,1);
   /** Sideways error still to be flown out, before contact. */
   let heard = 0;
   const error = (p: number) => 1 - clamp((p - CUT) / (TOUCH - CUT));
   const lateral = (p: number) => { const e = error(p); return { x: 1.5*e*e*Math.cos(e*5.2), y: -.95*e*e*Math.cos(e*4.1+.5), roll: .42*(1-ramp(p,.62,.81)) }; };
 
   return {
-    rig, lander,
+    rig, lander, station,
+    /** Which of the shots is running, for the lens to know about the cuts. */
+    shot: (p: number) => p < NEAR ? 0 : p < WIDE ? 1 : 2,
+    /** From here on the Ranger has taken up the turn, and we ride with it: the ship is still and the sky goes round. */
+    riding: (p: number) => p >= NEAR,
     update(p: number, cam: THREE.PerspectiveCamera, time: number, pixels: number) {
       rig.visible = p >= CUT;
       if (!rig.visible) return 0;
@@ -230,8 +236,10 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
       uAge.value = clamp((p - TOUCH) / .1);
       flakes.visible = uAge.value > 0 && uAge.value < 1;
 
-      // The Endurance keeps turning. The Ranger has taken up the same turn, and flies out what is left of the error.
-      rig.rotation.z = -.055*time;
+      // The Endurance never stops turning. The Ranger comes in level, then takes up the same turn and flies out what is left of the error.
+      const riding = p >= NEAR, turned = spin();
+      rig.rotation.z = turned;
+      free.rotation.z = riding ? 0 : -turned;
       guide.emissive.setHex(lock > .9 ? 0x46e6b4 : 0xff8a2a);
       guide.emissiveIntensity = lock > .9 ? 2.2 : 1.1 + 1.6*Math.pow(Math.max(0,Math.sin(time*3.1)),6);
 
@@ -245,8 +253,14 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
         pos.set(-2.3+.5*k,2.45-.3*k,z+7.4-.8*k+3*tall);
         at.set(.5-.3*k,-.1,Math.min(z*.35,2)-.6);
       }
+      if (riding) {
+        pos.applyAxisAngle(axis,turned);
+        at.applyAxisAngle(axis,turned);
+        cam.up.applyAxisAngle(axis,turned);
+      }
       cam.position.copy(pos);
       cam.lookAt(at);
+      cam.up.set(0,1,0);
       // the thud reaches the camera as a tremble that dies with the rebound
       const s = shake(time,window4(p,TOUCH-.002,TOUCH+.004,TOUCH+.01,TOUCH+.045),.0035);
       cam.rotateY(s.x); cam.rotateX(s.y); cam.rotateZ(s.roll);

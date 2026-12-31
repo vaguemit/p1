@@ -2,7 +2,9 @@
  * the rings and leaves round the night side. */
 import * as THREE from "three";
 import { SATURN_LEG, type ActFactory } from "@/stage/types";
+import { loadEndurance } from "./endurance";
 import { R, buildSaturn } from "./saturn";
+import { spin } from "./spin";
 import { Grade, NOISE, STARS, clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, loadTexture, makeRenderer } from "./kit";
 
 /** Scroll marks of the two cuts. */
@@ -62,6 +64,22 @@ export const createSaturn: ActFactory = (canvas,tier) => {
   dot.frustumCulled = false;
   dot.renderOrder = 20;
 
+  // The ship itself, a few dozen pixels of turning wheel against a planet that fills the sky.
+  const craft = new THREE.Group(), day = new THREE.DirectionalLight(0xfff1dc,4.2), rest = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.3,.75,.1,"YXZ"));
+  let wheel: THREE.Group | undefined;
+  day.position.copy(SUN);
+  scene.add(craft,day);
+  /** Where on the film, and how much of the picture's height it takes. */
+  const place = (x: number, y: number, tall: number) => {
+    dot.position.set(x*gate.x,y*gate.y,-1).multiplyScalar(45).applyMatrix4(cam.matrixWorld);
+    dot.visible = !wheel;
+    craft.visible = !!wheel;
+    craft.position.copy(dot.position);
+    craft.quaternion.multiplyQuaternions(cam.quaternion,rest);
+    craft.scale.setScalar(tall*2*45*gate.y/48);
+    if (wheel) wheel.rotation.z = spin();
+  };
+
   scene.add(sky,glass,dot);
   let planet: ReturnType<typeof buildSaturn> | undefined, p = 0, pixels = 720, take = -1, narrow = 0;
   const at = new THREE.Vector3();
@@ -76,6 +94,8 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         ...["saturn-atlas.webp","saturn-bump.webp","bands.png","enceladus.webp"].map(f => loadTexture(`/models/local/${f}`, f !== "saturn-bump.webp").catch(() => null))] as const);
       grade.prepare(scene,cam);
       const [saturn,atlas,bump,bands,moon] = await assets;
+      wheel = await loadEndurance(tier).catch(() => undefined);
+      if (wheel) craft.add(wheel);
       if (saturn && atlas && bands) {
         planet = buildSaturn(saturn.model,{ atlas, bump: bump ?? null, bands, moon: moon ?? null },SUN,tier);
         planet.moon.position.set(-150,-96,-430);
@@ -111,7 +131,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
       const next = p < CLOSE ? 0 : p < SATURN_LEG ? 1 : 2;
       if (next !== take) { take = next; grade.cut(); }
       if (planet) { planet.update(p*.4+t*.0006,take === 1 ? 1 : take === 2 ? .75 : 0); }
-      dot.visible = take !== 0;
+      if (take === 0) dot.visible = craft.visible = false;
       glass.visible = take === 0;
       if (take === 0) {
         // Saturn alone. We drift along the night side, and the crescent thins.
@@ -136,7 +156,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         cam.rotateZ(.05);
         cam.updateMatrixWorld();
         const wide = Math.min(1,cam.aspect/1.4);
-        dot.position.set(lerp(-.44,.36,k)*wide*gate.x,lerp(.10,-.16,k)*gate.y,-1).multiplyScalar(45).applyMatrix4(cam.matrixWorld);
+        place(lerp(-.44,.36,k)*wide,lerp(.10,-.16,k),lerp(.020,.036,k));
         speck.size.value = lerp(.0024,.0040,k)*pixels;
         speck.glow.value = .85+.3*Math.sin(t*2.1)*Math.sin(t*.9);
       } else {
@@ -149,7 +169,7 @@ export const createSaturn: ActFactory = (canvas,tier) => {
         cam.rotateX(lerp(.02,.05,k));
         cam.rotateZ(.20);
         cam.updateMatrixWorld();
-        dot.position.set(lerp(.50,.64,k)*gate.x,lerp(-.02,-.13,k)*gate.y,-1).multiplyScalar(45).applyMatrix4(cam.matrixWorld);
+        place(lerp(.42,.66,k),lerp(.02,-.13,k),lerp(.085,.026,Math.sqrt(k)));
         speck.size.value = lerp(.0052,.0030,k)*pixels;
         speck.glow.value = .85+.3*Math.sin(t*2.1)*Math.sin(t*.9);
       }

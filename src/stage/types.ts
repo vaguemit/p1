@@ -25,13 +25,14 @@ export const liftTime = (x: number) => Math.min(1, Math.max(0, x - REVEAL) / (LI
 export const hullTime = (x: number) => Math.max(0, (x - LIFT) / (1 - LIFT));
 /** On the hull: the engines stop, the empty stage is let go, the second engine lights, and the last shot begins. */
 export const STAGING = { cutoff: .24, part: .30, relight: .47, away: .62 };
-/** The flight, the docking and home take 860 vh. For 80 more the Earth fades and the ship is alone. */
-export const HOMEWARD = 860 / (860 + 80);
+/** The flight, the docking and home take 860 vh. For 125 more the Earth fades and the ship is alone. */
+export const HOMEWARD = 860 / (860 + 125);
 export const orbitTime = (x: number) => Math.min(1, x / HOMEWARD);
 /** Saturn alone, then the crossing under the rings, take 260 vh. The night side follows. */
 export const SATURN_LEG = 260 / (260 + 100);
-/** The wormhole is first a flaw among the stars, far off, for 90 vh. */
-export const DISTANT = 90 / (215 + 90);
+/** The wormhole is first a flaw among the stars, far off, for 90 vh. The passage takes 215,
+ *  and for 180 after it the ship lies in the new system while the Ranger leaves for the first planet. */
+export const DISTANT = 90 / (90 + 215 + 180), ARRIVED = (90 + 215) / (90 + 215 + 180);
 /** Where each part of the farmhouse departure falls on its scroll. */
 export const LEAVE = { start: .125, back: .225, stop: .40, cut: .425, go: .455, lane: .655, by: .955 };
 
@@ -41,9 +42,9 @@ export const ACTS: { id: ActId; label: string; vh: number }[] = [
   { id: "home", label: "Homestead", vh: 420 },
   { id: "earth", label: "The Pursuit", vh: 640 },
   { id: "launch", label: "Liftoff", vh: 550 },
-  { id: "orbit", label: "Endurance", vh: 940 },
+  { id: "orbit", label: "Endurance", vh: 985 },
   { id: "saturn", label: "Saturn", vh: 360 },
-  { id: "wormhole", label: "The Crossing", vh: 305 },
+  { id: "wormhole", label: "The Crossing", vh: 485 },
   { id: "water", label: "Miller’s Planet", vh: 1020 },
   { id: "ice", label: "Mann’s Planet", vh: 440 },
   { id: "blackhole", label: "Gargantua", vh: 340 },

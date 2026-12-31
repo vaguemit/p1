@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { docking } from "./docking";
-import { HULL, loadEndurance, passage } from "./endurance";
+import { DRIVE, HULL, loadEndurance, passage } from "./endurance";
+import { engines } from "./plume";
+import { spin } from "./spin";
 import { loadRanger } from "./ranger";
 import { AHEAD, CUT, FREE, separation } from "./separation";
-import { DISTANT, HOMEWARD, orbitTime, type ActFactory } from "@/stage/types";
+import { ARRIVED, DISTANT, HOMEWARD, orbitTime, type ActFactory } from "@/stage/types";
 import { Grade, NOISE, STARS, clamp, disposeAll, eachMesh, lerp, lightFrom, loadLocal, bake, makeRenderer, ramp } from "./kit";
 
 // Film plane coordinates in units of focal length. Keeping the star grid in
@@ -128,6 +130,19 @@ async function makePanorama(renderer: THREE.WebGLRenderer, height: number) {
 // wrap in opposite directions near the critical impact parameter b=1.
 const throat = /* glsl */ `
   uniform sampler2D panorama; uniform float distant; // 1 far away among the stars, 0 close by
+  uniform float roll, arrive; // the ship's own turn while we ride on it; 0..1 over the arrival in the far system
+  // The collapsed star that lights the new system, still far off: its shadow, the light bent over it, and the disk edge-on.
+  // A small painted likeness for this one distant view. The real one has its own chapter.
+  vec3 pit(vec2 q, vec3 behind) {
+    q = turn(.16)*q; float r = max(length(q),.001), px = fwidth(r), beam = 1.-.5*q.x/r;
+    vec3 c = behind*smoothstep(1.-px,1.+px,r);
+    float grain = .7+.6*vn(vec2(r*13.,2.));
+    float over = smoothstep(1.03,1.18,r)*(1.-smoothstep(1.22,1.95,r))*(.62+.38*q.y/r);
+    c += vec3(1.,.70,.40)*over*beam*grain*.95 + vec3(1.,.86,.66)*exp(-pow((r-1.05)/max(.04,px),2.))*beam*1.3;
+    float e = length(q*vec2(1.,11.)), sheet = smoothstep(1.35,1.7,e)*(1.-smoothstep(2.0,4.6,e));
+    c = mix(c, vec3(1.35,.98,.60)*beam*(.7+.6*vn(vec2(e*7.,5.))), min(1.,sheet*1.25));
+    return c + vec3(1.,.66,.36)*.030/(1.+r*r*.5);
+  }
   uniform vec4 touch; // where the ship meets the mouth, its size on the film, how strongly
   vec3 universe(vec3 ray) {
     vec2 uv = vec2(atan(ray.x,ray.z)*.15915494,asin(clamp(ray.y,-1.,1.))*.31830989)+.5;
@@ -156,12 +171,12 @@ const throat = /* glsl */ `
     float winding=log(1.+.19/gap);
     float outside=theta-.39*winding/max(b,1.);
     vec3 nearRay=vec3(radial*sin(outside),cos(outside));
-    nearRay.xy=turn(.37+progress*.16)*nearRay.xy;
+    nearRay.xy=turn(.37+progress*.16+roll)*nearRay.xy;
     nearRay.yz=turn(-.175)*nearRay.yz;
     nearRay.xz=turn(-1.34)*nearRay.xz;
     float inside=mix(1.02*asin(min(b,1.))+.92*b*winding,theta,exitPhase);
     vec3 farRay=vec3(radial*sin(inside),cos(inside));
-    farRay.xy=turn(-.63+.93*progress*progress)*farRay.xy;
+    farRay.xy=turn(-.63+.93*progress*progress+roll)*farRay.xy;
     farRay.yz=turn(.16-.25*align)*farRay.yz;
     farRay.xz=turn(.43-.51*align+.19*exitPhase)*farRay.xz;
     vec3 nearSky=universe(nearRay)*.31;
@@ -178,7 +193,7 @@ const throat = /* glsl */ `
     vec3 incident=normalize(vec3(xy,1.));
     vec3 normal=vec3(radial*cos(theta)*b,-sin(theta)*b)-incident*cosine;
     vec3 reflected=reflect(incident,normal);
-    reflected.xy=turn(.37+progress*.16)*reflected.xy;
+    reflected.xy=turn(.37+progress*.16+roll)*reflected.xy;
     reflected.yz=turn(-.175)*reflected.yz;
     reflected.xz=turn(-1.34)*reflected.xz;
     float fresnel=(.044+.86*pow(1.-cosine,2.3))*(1.-exitPhase);
@@ -208,6 +223,11 @@ const throat = /* glsl */ `
       float band=smoothstep(1.62,1.74,reach/gate.y)*smoothstep(2.12,1.92,reach/gate.y);
       col+=mix(vec3(.55,.70,1.),vec3(1.,.74,.48),h21(vec2(row,5.)))*thread*band*exitPhase*(.05+.34*pow(seed,9.));
       col+=vec3(.34,.40,.52)*exitPhase*.10*exp(-pow((reach/gate.y-1.80)/.035,2.))*smoothstep(1.,.2,abs(at));
+    }
+    if (exitPhase > 0.) {
+      vec2 q = (uv-vec2(-.20*gate.x,mix(.72,.56,smoothstep(.6,1.3,gate.x/gate.y))*gate.y))/(.062*min(gate.y,gate.x*1.3));
+      col *= 1.-.62*arrive;
+      if (dot(q,q) < 900.) col = mix(col,pit(q,col),smoothstep(.25,.8,exitPhase));
     }
     // A blue limb rolls into the lower left on the far side of the lens.
     if (progress > .84) {
@@ -276,6 +296,8 @@ export const createOrbit: ActFactory = (canvas, tier) => {
   const up = new THREE.Vector3(0,-1,0);
   key.target = bounce.target = middle;
   let dock: ReturnType<typeof docking> | undefined, first: ReturnType<typeof separation> | undefined;
+  const uT = { value: 0 }, zed = new THREE.Vector3(0,0,1), lamp = tier.name === "low" ? undefined : new THREE.PointLight(0xffffff,0,20,1.7);
+  let drive: ReturnType<typeof engines> | undefined, shot = 0;
   let p = 0, alone = 0, pixels = 720, beat = false, take = -1, narrow = 0;
   const movers: { body: THREE.Object3D; r: number }[][] = [[],[],[],[]];
   const sun = { value: SUN }, away = { value: 1.085 }, glare = { value: 0 }, gone = { value: 0 }, eye = new THREE.Vector3(), aim = new THREE.Vector3();
@@ -291,8 +313,10 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       const assets = Promise.all([loadLocal("idss"), loadRanger(tier), loadEndurance(tier)] as const);
       grade.prepare(scene,cam);
       const [port,{ model: ranger },station] = await assets;
-      first = separation(scene,{ ranger: ranger.clone(), endurance: station.clone() },tier);
+      first = separation(scene,{ ranger: ranger.clone(), endurance: station.clone() },tier,lamp);
       dock = docking(scene,{ lander: ranger, station, port: port?.model ?? null },tier);
+      drive = engines(DRIVE,uT);
+      dock.station.add(drive.root);
       eachMesh(first.ship,(mesh,mat) => { if (!mat.transparent) mesh.castShadow = mesh.receiveShadow = true; });
       movers[0] = [{ body: first.ship, r: 7 },{ body: first.stage, r: 17 }];
       movers[1] = [{ body: first.ship, r: 8 }];
@@ -301,6 +325,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       // a hard sun, and the sunlit Earth filling everything below
       await surround(renderer,scene,[[0xfff1da,26,SUN.clone().multiplyScalar(40),3.2],[0x4f8fd8,.62,new THREE.Vector3(0,-62,0),47]]);
       scene.environmentIntensity = .75;
+      if (lamp) scene.add(lamp);
       scene.add(middle,key,bounce,new THREE.AmbientLight(0xaabbdd,.10));
       if (tier.name !== "low") {
         renderer.shadowMap.enabled = key.castShadow = true;
@@ -318,6 +343,8 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       // every shot's materials have to be ready before the first of them starts
       first.update(FREE+.03,0,cam,pixels);
       first.far.visible = dock.rig.visible = true;
+      first.warm();
+      drive.warm();
       await grade.warm(scene,cam);
       report(1);
     },
@@ -341,6 +368,11 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       progress.value = q;
       const centre = first.update(q,t,cam,pixels);
       let range = dock.update(q,cam,t,pixels);
+      uT.value = t;
+      if (leg === 3 && dock.shot(q) !== shot) { shot = dock.shot(q); grade.cut(); }
+      // The main engines light while the whole wheel is in view, push it away from home, and go out in the dark.
+      const push = leg === 4 ? ramp(k,.42,.62) : leg === 5 ? 1-ramp(alone,.10,.16) : 0;
+      drive?.set(push, leg === 4 ? ramp(k,.36,.62) : Math.max(push,.8*(1-ramp(alone,.10,.5))*(leg === 5 ? 1 : 0)));
       sun.value = leg === 2 ? AHEAD_SUN : leg === 4 ? SHOULDER : SUN;
       glare.value = leg === 2 ? 1 : 0;
       gone.value = ramp(alone,.02,.55);
@@ -381,7 +413,7 @@ export const createOrbit: ActFactory = (canvas, tier) => {
       cam.updateMatrixWorld();
       grade.shine(cam,sun.value,0,leg === 2 ? .022 : 0);
       look.value.setFromMatrix4(cam.matrixWorld);
-      (leg === 5 ? key.position.set(-.35,.45,.82).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).multiplyScalar(90).add(middle.position);
+      (leg === 5 ? key.position.set(-.35,.45,.82).applyQuaternion(cam.quaternion) : key.position.copy(sun.value)).applyAxisAngle(zed,leg === 3 && dock.riding(q) ? spin() : 0).multiplyScalar(90).add(middle.position);
       bounce.position.copy(middle.position).add(up);
       bounce.intensity = leg >= 4 ? .5*(1-.8*gone.value) : 1.7;
       middle.updateMatrixWorld();
@@ -416,8 +448,9 @@ export const createWormhole: ActFactory = (canvas, tier) => {
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42,1,.5,2400);
   const gate = new THREE.Vector2(), progress = { value: 0 }, panorama = { value: null as THREE.Texture | null };
   let ship: ReturnType<typeof passage> | undefined, atlas: THREE.WebGLRenderTarget | undefined, x = 0, take = -1;
-  const distant = { value: 0 };
-  const mouth = backdrop({ gate: { value: gate }, progress, distant, panorama, touch: { value: new THREE.Vector4(0,0,1,0) } }, 3, throat);
+  const distant = { value: 0 }, roll = { value: 0 }, arrive = { value: 0 }, lamp = tier.name === "low" ? undefined : new THREE.PointLight(0xffffff,0,20,1.7);
+  const there = new THREE.Vector3(50,92,44), below = new THREE.Vector3(-.5,-.8,.1);
+  const mouth = backdrop({ gate: { value: gate }, progress, distant, roll, arrive, panorama, touch: { value: new THREE.Vector4(0,0,1,0) } }, 3, throat);
   scene.add(mouth);
   const key = new THREE.DirectionalLight(0xfff4de,3.6), bounce = new THREE.DirectionalLight(0x86b4ff,1.12), sun = new THREE.Vector3();
   return {
@@ -427,7 +460,9 @@ export const createWormhole: ActFactory = (canvas, tier) => {
       atlas = await makePanorama(renderer,tier.name === "high" ? 1536 : tier.name === "mid" ? 1024 : 768);
       panorama.value = atlas.texture;
       const [station,{ model: ranger }] = await arriving;
-      ship = passage(scene,station,ranger);
+      if (lamp) scene.add(lamp);
+      ship = passage(scene,station,ranger,lamp);
+      ship.warm();
       mouth.material.uniforms.touch = ship.touch;
       // The sun behind our left shoulder, the far galaxy's warm core ahead, blue from the mouth.
       key.position.set(-70,55,60);
@@ -456,16 +491,22 @@ export const createWormhole: ActFactory = (canvas, tier) => {
       gate.set(half*cam.aspect,half);
     },
     frame(_dt,t) {
-      const p = clamp((x-DISTANT)/(1-DISTANT)), off = x < DISTANT ? clamp(x/DISTANT) : 1, next = off < 1 ? 2 : p < HULL ? 0 : 1;
+      const p = clamp((x-DISTANT)/(ARRIVED-DISTANT)), k = clamp((x-ARRIVED)/(1-ARRIVED)), off = x < DISTANT ? clamp(x/DISTANT) : 1, next = off < 1 ? 2 : p < HULL ? 0 : 1;
       if (next !== take) { take = next; grade.cut(); }
       progress.value = p;
       distant.value = off < 1 ? Math.max(.002,1-off) : 0;
       if (off < 1) ship?.adrift(off,t,gate); else ship?.update(p,t,gate);
+      if (k > 0) ship?.depart(k,t,gate);
+      roll.value = off === 1 && p < HULL ? spin() : 0;
+      arrive.value = ramp(k,0,.45);
       grade.u.uFade!.value = 0;
       key.intensity = off < 1 ? 4.6 : p < HULL ? 1.7 : 3.6;
-      bounce.intensity = p < HULL ? .3 : 1.12;
+      bounce.intensity = p < HULL ? .3 : lerp(1.12,.7,ramp(k,0,.4));
       // over the Ranger's back the sun stands behind the other shoulder, or its upper side would lie in shade
       key.position.set(off === 1 && p < HULL ? 64 : -70,off === 1 && p < HULL ? 30 : 55,60);
+      // in the new system the light comes from above, off the same bright disk that lights the planet
+      key.position.lerp(there,arrive.value);
+      bounce.position.set(.3,-.5,-1).lerp(below,arrive.value);
       sun.copy(key.position).normalize();
       grade.u.uStreak!.value = .077*ramp(p,.68,.76)*(1-ramp(p,.77,.87));
       grade.u.uExposure!.value = 1+.19*ramp(p,.7,.8)*(1-ramp(p,.8,.95));
