@@ -153,7 +153,7 @@ function suppliedCorn(m: THREE.Group, inst: THREE.InstancedBufferAttribute) {
 const OLD_PAINT = /* glsl */ `
   vec3 k = abs(face); vec2 lay = k.x > max(k.y, k.z) ? vAt.zy : k.y > k.z ? vAt.xz : vAt.xy; // laid out along the panel
   float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
-  float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 3.4 + .5 * broad, lay.y * .7 + 4.)); // rain stains a hand wide, not brushed lines
+  float broad = stain(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = wide(vec2(lay.x * 3.4 + .5 * broad, lay.y * .7 + 4.)); // rain stains a hand wide, not brushed lines
   // chalked white under years of slate-green dirt. Rain has pulled it into streaks, and white shows only where it washed or flaked
   vec3 paint = mix(vec3(.46,.50,.45), vec3(.62,.65,.57), smoothstep(.36, .62, broad));
   float film = clamp(.92 + 1.5 * (.47 - broad) + side * .85 * (run - .46) + .5 * (fine - .5), .40, 1.);
@@ -161,11 +161,11 @@ const OLD_PAINT = /* glsl */ `
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
   float peel = smoothstep(.62, .69, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
-  float below = smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low) * side * smoothstep(.40, .62, run);
+  float below = side * smoothstep(.40, .62, run); if (below > .004) below *= smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low);
   vec3 steel = mix(vec3(.175,.128,.100), vec3(.105,.082,.070), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
   paint = mix(paint, vec3(.44,.45,.43), lip * .34); // the lifted rim still shows clean white
   // long scrapes along the doors
-  float scrape = .6 * smoothstep(.72, .80, vn(vec2(lay.x * 3., lay.y * 90.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.)) * side * smoothstep(.75, 1., vAt.y);
+  float scrape = side * smoothstep(.75, 1., vAt.y); if (scrape > 0.) scrape *= .6 * smoothstep(.72, .80, vn(vec2(lay.x * 3., lay.y * 90.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.));
   paint = mix(paint, vec3(.50,.51,.49), scrape * .32);
   paint = mix(paint, oxide * 1.1, below * .8);
   // It left the factory white. Years of soil have turned most of it slate, unevenly: the old white
@@ -1185,7 +1185,11 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       // to primer and rust, with road dust climbing from the sills. It hides the model's own red.
       const lacquer = new Map<THREE.Material, THREE.MeshStandardMaterial>();
       let rubber: THREE.MeshStandardMaterial | undefined;
+      // Panels first, then what they cover: most of the dark trim is under the bonnet, the floor and the bed,
+      // and is skipped before it is shaded once the paint in front of it is there.
+      const nearest = ["paint", "chrome", "black"];
       eachMesh(truck, (m, mat) => {
+        if (nearest.includes(mat.name)) m.renderOrder = nearest.indexOf(mat.name) - nearest.length;
         if (mat.name === "black" && (m.name + m.parent?.name).includes("wheel_")) {
           rubber ??= weather(Object.assign(mat.clone(), { name: "rubber" }), "tyre", {}, RUBBER);
           m.material = rubber;
