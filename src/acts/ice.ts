@@ -6,7 +6,7 @@ import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects"
 import { HANG, loadGear, type Gear } from "./gear";
 import { loadRanger } from "./ranger";
 import { walker } from "./walker";
-import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
+import { nextFrame, Grade, NOISE, Pointer, Rail, noiseTable, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
 
 const SKY = /* glsl */ `
   uniform float uT, uUp; uniform vec3 uSun;
@@ -46,9 +46,9 @@ export const createIce: ActFactory = (canvas, tier) => {
   const fracture = { value: 0 };
   // ---------- land: our snow and blue-ice shading over whichever terrain is present ----------
   const landMat = (map: THREE.Texture | null, bump: number) => new THREE.ShaderMaterial({
-    uniforms: { ...u, tMap: { value: map }, uPads: { value: pads }, uFracture: fracture }, defines: map ? { MAP: "" } : {}, side: THREE.DoubleSide,
+    uniforms: { ...u, tMap: { value: map }, uPads: { value: pads }, uFracture: fracture, tBroad: noiseTable.broad }, defines: map ? { MAP: "" } : {}, side: THREE.DoubleSide,
     vertexShader: "varying vec3 vW, vN; varying vec2 vU; void main(){ vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vU = uv; gl_Position = projectionMatrix * viewMatrix * w; }",
-    fragmentShader: `#define OCT 4\n${NOISE}${SKY} uniform sampler2D tMap; varying vec3 vW, vN; varying vec2 vU;
+    fragmentShader: `#define OCT 4\n${NOISE}${SKY} ${noiseTable.on ? "uniform sampler2D tBroad; float fbm4(vec2 p){ return textureLod(tBroad, p / 64. + .5, 0.).r; }" : "float fbm4(vec2 p){ return fbm(p); }"} uniform sampler2D tMap; varying vec3 vW, vN; varying vec2 vU;
       uniform vec2 uPads[2]; uniform float uFracture;
       // wind-cut snow: long low drifts across finer grain, height 0 to 1
       float crust(vec2 q){ return vn(vec2(q.x * .8 + q.y * .5, q.y * 2.6 - q.x * .9)) * .72 + vn(q * 5.3) * .28; }
@@ -73,9 +73,9 @@ export const createIce: ActFactory = (canvas, tier) => {
           float hx = fbm(q + vec2(e, 0.)), hz = fbm(q + vec2(0., e));
           n = normalize(n + vec3(h0 - hx, 0., h0 - hz) * ${bump.toFixed(1)} * near);
         }
-        float snow = smoothstep(.62, .93, n.y + (fbm(vW.xz * .03) - .5) * .45 + (rock - .4) * .3);
+        float snow = smoothstep(.62, .93, n.y + (fbm4(vW.xz * .03) - .5) * .45 + (rock - .4) * .3);
         // round the landing place the wind has kept old ice bare: grey as stone, and split
-        float bare = smoothstep(130., 40., length(vW.xz) + 60. * (fbm(vW.xz * .017 + 5.) - .5));
+        float bare = smoothstep(130., 40., length(vW.xz) + 60. * (fbm4(vW.xz * .017 + 5.) - .5));
         snow *= 1. - bare * mix(.55, .97, smoothstep(.28, .60, vn(vW.xz * .11 + 3.) * .7 + rock * .3));
         vec3 ice = mix(mix(vec3(.055,.10,.14), vec3(.30,.44,.52), smoothstep(.12, .62, rock + (h0 - .5) * .3 * near)), mix(vec3(.040,.047,.053), vec3(.215,.235,.245), smoothstep(.22, .78, vn(vW.xz * .6) * .55 + h0 * .5)), bare * .85); vec3 alb = mix(ice, vec3(.74,.78,.82), snow);
         // Below the bare patches the cracks lie at four depths and slide past each other as you move.
@@ -103,7 +103,7 @@ export const createIce: ActFactory = (canvas, tier) => {
           c += vec3(.027,.092,.12)*fault*(1.-contact);
         }
         // snow crawling over the ground
-        float drift_ = fbm(vec2(vW.x * .05 - uT * .9, vW.z * .16 + uT * .12)); c = mix(c, mist(V) * 1.05, smoothstep(.52, .8, drift_) * .35 * smoothstep(3., 30., dist));
+        float drift_ = fbm4(vec2(vW.x * .05 - uT * .9, vW.z * .16 + uT * .12)); c = mix(c, mist(V) * 1.05, smoothstep(.52, .8, drift_) * .35 * smoothstep(3., 30., dist));
         c = mix(c, mist(V), 1. - exp(-pow(dist * .00115, 1.25) - max(0., 1. - max(vW.y, 0.) * .02) * dist * .0005)); gl_FragColor = vec4(c, 1.); ${TONE} }`,
   });
   const land = new THREE.Group();
