@@ -33,6 +33,8 @@ interface WebGLCanvasProps {
   onReady?: () => void;
   /** Portfolio addition: shaders build at once, but drawing waits for this. */
   startAfter?: Promise<unknown>;
+  /** Portfolio addition: draw with this renderer instead of the original one. */
+  engine?: new () => WebGLRenderer;
 }
 
 export const WebGLCanvas = ({
@@ -49,6 +51,7 @@ export const WebGLCanvas = ({
   pixelRatio = 2,
   onReady,
   startAfter,
+  engine: Engine = WebGLRenderer,
 }: WebGLCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
@@ -109,7 +112,7 @@ export const WebGLCanvas = ({
     const canvas = canvasRef.current;
     if (!canvas || rendererRef.current) return;
     updateSize();
-    const renderer = new WebGLRenderer();
+    const renderer = new Engine();
     renderer.onMetricsUpdate = onMetricsUpdate;
     // Build the shader for the features in use, not for the defaults first.
     const features = paramsRef.current.features;

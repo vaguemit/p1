@@ -33,9 +33,9 @@ export interface BloomConfig {
  */
 export const DEFAULT_BLOOM_CONFIG: BloomConfig = {
   enabled: true,
-  intensity: 0.6,
+  intensity: 0.5,
   threshold: 0.8,
-  blurPasses: 4,
+  blurPasses: 2,
 };
 
 /**
@@ -86,7 +86,6 @@ export class BloomManager {
     blur_texture: WebGLUniformLocation | null;
     blur_resolution: WebGLUniformLocation | null;
     blur_direction: WebGLUniformLocation | null;
-    blur_textureScale: WebGLUniformLocation | null;
     blur_position: number;
     // combine program
     combine_sceneTexture: WebGLUniformLocation | null;
@@ -104,7 +103,6 @@ export class BloomManager {
     blur_texture: null,
     blur_resolution: null,
     blur_direction: null,
-    blur_textureScale: null,
     blur_position: -1,
     combine_sceneTexture: null,
     combine_bloomTexture: null,
@@ -354,10 +352,6 @@ export class BloomManager {
         this.blurProgram,
         "u_resolution",
       );
-      this.locs.blur_textureScale = gl.getUniformLocation(
-        this.blurProgram,
-        "u_textureScale",
-      );
       this.locs.blur_direction = gl.getUniformLocation(
         this.blurProgram,
         "u_direction",
@@ -482,7 +476,6 @@ export class BloomManager {
     const halfHeight = Math.max(1, Math.floor((this.height * renderScale) / 2));
     gl.viewport(0, 0, halfWidth, halfHeight);
 
-    gl.clear(gl.COLOR_BUFFER_BIT);
     gl.useProgram(this.brightPassProgram);
 
     // Phase 2: Use cached attribute location
@@ -519,14 +512,11 @@ export class BloomManager {
     const blurHeight = Math.max(1, Math.floor((this.height * renderScale) / 4));
     gl.viewport(0, 0, blurWidth, blurHeight);
 
-    // The picture fills only this much of each texture. Reading all of it shrank the glow into a corner.
-    gl.uniform2f(this.locs.blur_textureScale, renderScale, renderScale);
+    gl.uniform2f(this.locs.blur_resolution, blurWidth, blurHeight);
 
     let currentSourceTexture = this.brightTexture;
 
     for (let i = 0; i < this.config.blurPasses; i++) {
-      // Each round reaches twice as far as the last: a wide soft glow for the price of a narrow one
-      gl.uniform2f(this.locs.blur_resolution, this.width / 4 / 2 ** i, this.height / 4 / 2 ** i);
       // Horizontal blur: Source -> Blur1
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.blurFramebuffer1);
       gl.activeTexture(gl.TEXTURE0);

@@ -1,10 +1,12 @@
 "use client";
 
-/** Act 3a. The existing engine, driven by scroll. Only distance and mass are ours; how the gas looks is in shaders/blackhole. */
+/** Act 3a. The existing engine, driven by scroll. It draws a restyled copy, in gargantua/. ?blackhole=original shows the engine's own, which is left as it was. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WebGLCanvas } from "@/components/canvas/WebGLCanvas";
 import { useMobileOptimization } from "@/hooks/useMobileOptimization";
-import { DEFAULT_PARAMS, type MouseState, type SimulationParams } from "@/types/simulation";
+import { DEFAULT_PARAMS, type MouseState } from "@/types/simulation";
+import { WebGLRenderer as Gargantua, type GargantuaParams } from "@/gargantua/renderer";
+import type { WebGLRenderer } from "@/rendering/webgl/renderer";
 import { DEFAULT_FEATURES } from "@/types/features";
 import { physicsBridge } from "@/engine/physics-bridge";
 import { FALL, createStation } from "@/acts/station";
@@ -45,11 +47,14 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
     const started = new Promise<void>((r) => (ready = r)), clear = new Promise<void>((r) => (go = r));
     return { started, clear, ready: () => ready(), go: () => go() };
   }, []);
-  const base = useMemo<SimulationParams>(() => {
+  const own = useMemo(() => new URLSearchParams(location.search).get("blackhole") === "original", []);
+  const base = useMemo<GargantuaParams>(() => {
     const f = isMobile ? getMobileFeatures() : DEFAULT_FEATURES;
     const light = tier.name !== "high";
     return {
       ...DEFAULT_PARAMS,
+      // a thin disc, little more than four times as wide as the shadow, seen from nearer than the engine's own default
+      ...(!own && { zoom: 29, diskSize: 25, diskScaleHeight: 0.085, diskDensity: 9 }),
       features: light ? { ...f, rayTracingQuality: "medium" } : f,
       quality: light ? "medium" : f.rayTracingQuality,
       performancePreset: light ? "balanced" : "ultra-quality",
@@ -120,10 +125,12 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
       py += (ty - py) * k;
       // approach, then a free fall whose speed keeps rising
       const near = ramp(p, 0, 0.55), fall = Math.pow(clamp((p - 0.55) / 0.4), 3);
-      const zoom = lerp(lerp(base.zoom, base.zoom * 0.62, near), 1.5, fall);
+      const wide = own ? 1 : Math.max(1, 1.12 * Math.min(1, innerHeight / innerWidth)); // an upright screen needs more room at the sides
+      const zoom = lerp(lerp(base.zoom * wide, base.zoom * (own ? 0.62 : 0.6), near), 1.5, fall);
+      const roll = -lerp(0.23, 0.36, near), haze = near * (1 - .55 * fall);
       const mass = lerp(base.mass, 10, fall);
-      setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 ? q : { ...q, zoom, mass }));
-      setMouse({ x: 0.5 + t * 0.0022 + px * 0.035, y: 0.545 - near * 0.022 + py * 0.02 });
+      setParams((q) => (Math.abs(q.zoom - zoom) < 1e-3 && Math.abs(q.mass - mass) < 1e-4 ? q : { ...q, zoom, mass, roll, haze }));
+      setMouse({ x: 0.5 + t * 0.0022 + px * 0.035, y: (own ? 0.545 : 0.562) - near * 0.022 + py * 0.02 });
       if (shade.current) shade.current.style.opacity = String(ramp(p, 0.76, 0.88));
       // A click can trigger free fall without any further scroll input.
       plunge = falling.current ? Math.max(p, plunge + dt * .46) : p;
@@ -156,6 +163,7 @@ export function BlackHoleAct({ progress, tier, onReady, onVoid, onLost }: {
         pixelRatio={ratio}
         onReady={engine.ready}
         startAfter={engine.clear}
+        engine={own ? undefined : (Gargantua as unknown as new () => WebGLRenderer)}
         onMouseMove={noop}
         onMouseUp={noop}
         onWheel={noop}
