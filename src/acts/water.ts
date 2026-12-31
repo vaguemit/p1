@@ -559,10 +559,9 @@ ${NOISE}
     // The number of cutting planes is part of every shader. Set it before the first one is built, or the
     // whole effects stack is built twice, the second time while the visitor waits.
     planes(open);
-    grade.preparePost(cam);
-    grade.compileHDR(skyScene, ortho);
     // the sea and the sky are the slow ones, and need nothing that is still downloading
-    grade.compileHDR(scene, cam);
+    grade.prepare(scene, cam);
+    grade.compileHDR(skyScene, ortho);
     planes([]); // the shaders that filter the light are shared with the other chapters
     const [[{ model: a, legs }, robot, smoke]] = await Promise.all([assets, lightFrom(renderer, scene, envScene), readyNoise(renderer)]);
     envDome.geometry.dispose();
@@ -648,6 +647,13 @@ ${NOISE}
     for (const s of sheaths) s.visible = true;
     mapNoise(scene);
     planes(open);
+    if (!tier.post) {
+      // Without the effects, the picture goes straight to the screen and the reflection into a buffer, and each needs
+      // its own shaders. Ask for both now, so they build side by side and not one after the other at the first draw.
+      renderer.setRenderTarget(mirRT);
+      for (const cast of [probe, buddy]) renderer.compile(cast, mirCam, scene);
+      renderer.setRenderTarget(null);
+    }
     await grade.warm(scene, cam);
     // The reflection uses the same shaders, drawn into a buffer of its own.
     renderer.clippingPlanes = clip;
