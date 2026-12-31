@@ -782,7 +782,9 @@ export class Rail {
   private ch: number[][];
   private m: number[][];
   readonly at = new THREE.Vector3();
-  constructor(private keys: Key[]) {
+  /** With `cuts`, the places where the shot changes: a move then starts at its own speed instead of being thrown by the
+   *  cut before it, and corners in the path are rounded over `soft` either side, less and less towards a cut. */
+  constructor(private keys: Key[], private cuts?: number[], private soft = 0) {
     this.ch = keys.map((k) => [...k.pos, ...k.at, k.fov ?? 40, k.roll ?? 0]);
     const n = keys.length;
     this.m = this.ch.map((_, i) =>
@@ -790,12 +792,23 @@ export class Rail {
         const d = (a: number) => (this.ch[a + 1]![c]! - this.ch[a]![c]!) / (keys[a + 1]!.p - keys[a]!.p);
         if (i === 0 || i === n - 1) return 0;
         const a = d(i - 1), b = d(i);
+        if (cuts && keys[i]!.p - keys[i - 1]!.p < 1e-3) return b;
+        if (cuts && keys[i + 1]!.p - keys[i]!.p < 1e-3) return a;
         if (a * b <= 0) return 0;
         const h0 = keys[i]!.p - keys[i - 1]!.p, h1 = keys[i + 1]!.p - keys[i]!.p;
         const w1 = 2 * h1 + h0, w2 = h1 + 2 * h0;
         return (w1 + w2) / (w1 / a + w2 / b);
       }),
     );
+  }
+  private rounded(p: number): number[] {
+    let room = this.soft;
+    for (const c of [0, 1, ...this.cuts!]) room = Math.min(room, Math.abs(p - c));
+    if (room < 1e-4) return this.sample(p);
+    const sum = this.sample(p).map((v) => v * 4);
+    for (const [at, w] of [[.25, 3], [.5, 2], [.75, 1]] as const)
+      for (const side of [-1, 1]) this.sample(p + side * at * room).forEach((v, c) => { sum[c]! += v * w; });
+    return sum.map((v) => v / 16);
   }
   sample(p: number): number[] {
     const k = this.keys;
@@ -816,7 +829,7 @@ export class Rail {
   apply(cam: THREE.PerspectiveCamera, p: number, sway?: { x: number; y: number }) {
     // development aid: window.__cam = [x,y,z, tx,ty,tz, fov, roll] overrides the rail
     const dev = process.env.NODE_ENV !== "production" ? (window as unknown as { __cam?: number[] }).__cam : undefined;
-    const v = dev ?? this.sample(p);
+    const v = dev ?? (this.cuts ? this.rounded(p) : this.sample(p));
     cam.position.set(v[0]!, v[1]!, v[2]!);
     this.at.set(v[3]!, v[4]!, v[5]!);
     // keep the framing on tall screens by widening the lens instead of cropping the subject
