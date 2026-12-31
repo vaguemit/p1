@@ -37,10 +37,15 @@ export const DISTANT = 90 / (90 + 215 + 180), ARRIVED = (90 + 215) / (90 + 215 +
 /** Where each part of the farmhouse departure falls on its scroll. */
 export const LEAVE = { start: .125, back: .225, stop: .40, cut: .425, go: .455, lane: .655, by: .955 };
 
+/** The farmhouse takes 420 vh as far as the truck has gone by. For 80 more, still on the same clock and so past 1,
+ *  it drives away while the camera climbs and tips up into the sky, where the chase begins. */
+export const CLIMB = 80 / 420;
+export const homeTime = (x: number) => x * (1 + CLIMB);
+
 /** Fastest playback in screen heights a second, where a scene has something heavy to move. */
-export const paceAt = (id: ActId, p: number) => id === "home" ? (p > .2 && p < .66 ? .52 : .72) : undefined;
+export const paceAt = (id: ActId, p: number) => id === "home" ? (homeTime(p) > .2 && homeTime(p) < .66 ? .52 : .72) : undefined;
 export const ACTS: { id: ActId; label: string; vh: number }[] = [
-  { id: "home", label: "Homestead", vh: 420 },
+  { id: "home", label: "Homestead", vh: 500 },
   { id: "earth", label: "The Pursuit", vh: 640 },
   { id: "launch", label: "Liftoff", vh: 550 },
   { id: "orbit", label: "Endurance", vh: 985 },
