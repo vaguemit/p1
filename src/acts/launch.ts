@@ -16,7 +16,7 @@ const tone = "\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\
 const iron = 0x353a40, steel = 0x878b8b, chalk = 0xebe9df, dark = 0x171a22, red = 0x724735;
 
 /** Three meshes that share one skin: the first stage with its collar, the second with its cone, and the third under the Ranger. */
-function vehicle() {
+function* vehicle() {
   const parts = assembly(), { tube, part, build } = parts;
   const angles=[0,1,2,3].map(i=>i*Math.PI/2);
   const wrap=(y:number,h:number,w:number)=>{ for(const a of angles) part(new THREE.CylinderGeometry(4.176,4.176,h,10,1,true,a-w*.5,w),dark,0,y+h*.5,0); };
@@ -35,7 +35,9 @@ function vehicle() {
     tube(x,1.81,z,.6,.24,steel);
     for(let j=0;j<5;j++)tube(x,j*.29,z,1.5-j*.139,.065,steel);
   }
+  yield;
   const lower=build();
+  yield;
   tube(0,27.6,0,1.35,2.7,dark,.45); // the second engine, inside the collar
   stringers(parts);
   raceway(35.3,8.8);
@@ -43,7 +45,9 @@ function vehicle() {
   cone(parts);
   wrap(40.9,4.1,.74);
   for (const y of [30.3,30.66,40.8,44.83]) tube(0,y,0,4.21,.12,steel);
+  yield;
   const middle=build();
+  yield;
   foot(parts);
   tube(0,50.85,0,2.82,7.6,chalk);
   tube(0,58.45,0,2.82,2.6,0xcfcbc4,1.95);
@@ -52,7 +56,7 @@ function vehicle() {
   return { lower, middle, top: build() };
 }
 
-function facility() {
+function* facility() {
   const { box, part, tube, build } = assembly();
   // Slotted deck, clear underneath the engines.
   for(const s of [-1,1]) {
@@ -79,7 +83,9 @@ function facility() {
   tube(-14,63,-2,.32,14,chalk,.09);
   box(-11,69,-2,14,.54,.64,red);
   box(-16,68.6,-2,3,1.3,1.5,iron);
+  yield;
   const pad=build();
+  yield;
 
   // Swing arms pivot back away from the stack before ignition.
   for(const y of [20,34,48,57]){
@@ -91,6 +97,7 @@ function facility() {
   }
   const arms=build();
   arms.position.set(-10.75,0,-1);
+  yield;
   const random=rng(81);
   for (let i=0;i<48;i++) {
     const h=1+random()**3*5;
@@ -109,7 +116,9 @@ function facility() {
     for(let i=0;i<11;i++)box(x,2+i*4,-30,.16,5,.18,steel,(i%2?1:-1)*(.84-i*.073));
     tube(x,46,-30,.23,12,chalk,.06);
   }
+  yield;
   const distance=build();
+  yield;
   distance.castShadow=false;
   distance.position.y=GROUND;
   for(const x of [-45,34])tube(x,GROUND+58,-30,.25,.5,chalk);
@@ -121,10 +130,22 @@ function facility() {
   return {pad,arms,distance,lamps};
 }
 
+/** Every solid thing in the chapter. Each yield is a place to stop and let a frame through. */
+function* shapes(high: boolean) {
+  const stack=yield* vehicle(); yield;
+  const ground=yield* facility(); yield;
+  return { stack, ground, bunker: yield* silo(high) };
+}
+type Shapes = ReturnType<typeof shapes> extends Generator<unknown, infer R> ? R : never;
+let made: Shapes | undefined;
+const allAtOnce = (high: boolean): Shapes => { const work=shapes(high); for(;;){ const step=work.next(); if(step.done) return step.value; } };
+
 export const createLaunch: ActFactory = (canvas,tier) => {
+  const { stack, ground: site, bunker }=made ?? allAtOnce(tier.name==="high");
+  made=undefined;
   const renderer=makeRenderer(canvas,tier), grade=new Grade(renderer,tier);
   const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(40,1,.5,1800);
-  const {lower,middle,top}=vehicle(), rocket=new THREE.Group(), {pad,arms,distance,lamps}=facility(), bunker=silo(tier.name==="high");
+  const {lower,middle,top}=stack, rocket=new THREE.Group(), {pad,arms,distance,lamps}=site;
   const word=lettering("ENDURANCE");
   word.position.y=16.8; lower.add(word);
   rocket.add(lower,middle,top);
@@ -537,4 +558,16 @@ export const createLaunch: ActFactory = (canvas,tier) => {
     },
     dispose(){grade.dispose();disposeAll(renderer,scene);},
   };
+};
+
+createLaunch.ahead = async (tier,rest) => {
+  if(made) return;
+  const work=shapes(tier.name==="high");
+  for(let since=performance.now();;) {
+    const step=work.next();
+    if(step.done) { made=step.value; return; }
+    if(performance.now()-since<3) continue;
+    await rest();
+    since=performance.now();
+  }
 };

@@ -34,6 +34,10 @@ export class Understudy {
     let act: Act | undefined;
     try {
       const make = await factory;
+      // In small pieces while the chapter before this one is playing, in one go once we are wanted.
+      await make.ahead?.(tier, async () => {
+        if (unseen.has(this.canvas) && !this.gone) await new Promise((next) => setTimeout(next, 16));
+      });
       if (this.gone) throw Error("no longer wanted");
       act = make(this.canvas, tier);
       act.resize(this.w, this.h);

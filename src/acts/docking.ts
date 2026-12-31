@@ -50,6 +50,28 @@ const SCORCH = {
   }`,
 };
 
+/** The same mesh with only the triangles that reach into a ball round a point: a decal has no use for the rest. */
+function closeTo(mesh: THREE.Mesh, at: THREE.Vector3, r: number) {
+  const P = mesh.geometry.getAttribute("position"), I = mesh.geometry.getIndex(), keep: number[] = [];
+  const c = at.clone().applyMatrix4(mesh.matrixWorld.clone().invert()), s = new THREE.Vector3().setFromMatrixScale(mesh.matrixWorld);
+  const far = r / Math.min(s.x, s.y, s.z), side = new Uint8Array(P.count);
+  // which way out of the box round the ball each corner lies: three on one side means the triangle misses it
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i) - c.x, y = P.getY(i) - c.y, z = P.getZ(i) - c.z;
+    side[i] = (x > far ? 1 : x < -far ? 2 : 0) | (y > far ? 4 : y < -far ? 8 : 0) | (z > far ? 16 : z < -far ? 32 : 0);
+  }
+  for (let i = 0, n = I ? I.count : P.count; i < n; i += 3) {
+    const a = I ? I.getX(i) : i, b = I ? I.getX(i + 1) : i + 1, d = I ? I.getX(i + 2) : i + 2;
+    if (!(side[a]! & side[b]! & side[d]!)) keep.push(a, b, d);
+  }
+  if (!keep.length) return null;
+  const g = new THREE.BufferGeometry();
+  for (const [name, values] of Object.entries(mesh.geometry.attributes)) g.setAttribute(name, values);
+  const near = new THREE.Mesh(g.setIndex(keep));
+  near.matrixWorld.copy(mesh.matrixWorld);
+  return near;
+}
+
 export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; station: THREE.Group; port: THREE.Group | null }, tier: Tier) {
   const rig = new THREE.Group(), { lander, station } = craft, seat = new THREE.Group(), free = new THREE.Group();
   station.position.z = -1.12 - PORT; // its port face meets the back of the collar
@@ -66,7 +88,9 @@ export function docking(scene: THREE.Scene, craft: { lander: THREE.Group; statio
       const parts: THREE.BufferGeometry[] = [], back = root.matrixWorld.clone().invert(), at = new THREE.Vector3(), turn = new THREE.Euler();
       for (const [x,y,z,yaw,roll,size] of spots) for (const id of root.getObjectsByProperty("isMesh",true) as THREE.Mesh[]) {
         if (!on.test(id.name) && !on.test(id.parent?.name ?? "") || !/_mat$|^m\d/.test((id.material as THREE.Material).name)) continue;
-        const g = new DecalGeometry(id, at.set(x,y,z).applyMatrix4(root.matrixWorld), turn.set(0,yaw,roll,"YXZ"), new THREE.Vector3(size,size,1.5));
+        const near = closeTo(id, at.set(x,y,z).applyMatrix4(root.matrixWorld), Math.hypot(size,size,1.5)/2);
+        if (!near) continue;
+        const g = new DecalGeometry(near, at, turn.set(0,yaw,roll,"YXZ"), new THREE.Vector3(size,size,1.5));
         if (g.attributes.position!.count) parts.push(g.applyMatrix4(back));
       }
       const all = parts.length ? mergeGeometries(parts) : null;

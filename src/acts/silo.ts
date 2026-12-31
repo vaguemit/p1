@@ -42,7 +42,7 @@ export function buried<M extends THREE.MeshStandardMaterial>(mat: M, sun: THREE.
   return mat;
 }
 
-export function silo(high: boolean) {
+export function* silo(high: boolean) {
   const { box, part, tube, build } = assembly(), r = rng(618);
   const around = (n: number, at: (a: number, i: number) => void) => { for (let i = 0; i < n; i++) at(i / n * Math.PI * 2, i); };
   const placed = (g: THREE.BufferGeometry, a: number, far: number, y: number, tint: number) => part(g.translate(far, 0, 0).rotateY(-a), tint, 0, y, 0);
@@ -62,6 +62,7 @@ export function silo(high: boolean) {
     for (const up of high ? [.55, 1.1] : [1.1]) part(new THREE.TorusGeometry(23.5, .035, 4, 72).rotateX(Math.PI / 2), ochre, 0, y + up, 0);
     around(36, (a) => placed(new THREE.BoxGeometry(.06, 1.1, .06), a, 23.5, y + .55, ochre));
     around(24, (a) => placed(new THREE.BoxGeometry(2.4, .9, .16).rotateZ(.32), a + .13, 24.9, y - .72, iron));
+    yield;
   }
   // pipes and cable trays, in uneven groups
   for (let i = 0, a = .4; i < 26; i++) {
@@ -75,7 +76,9 @@ export function silo(high: boolean) {
     placed(new THREE.BoxGeometry(.5, 9, 17), a, SHAFT - .5, 4.4, dark);
     placed(new THREE.BoxGeometry(.8, 1, 19), a, SHAFT - .6, 9.4, ochre);
   }
+  yield;
   const shaft = build();
+  yield;
   shaft.castShadow = false;
 
   // ---------- the lamps ----------
@@ -83,7 +86,9 @@ export function silo(high: boolean) {
     const y = FIRST + i * RISE;
     if (y < GROUND - 1) around(16, (a) => placed(new THREE.BoxGeometry(.16, .30, 1.5), a, SHAFT - .22, y, 0xffffff));
   }
+  yield;
   const strips = build();
+  yield;
   strips.castShadow = strips.receiveShadow = false;
   strips.material.emissive.setRGB(6.5, 4.7, 2.9);
 
@@ -110,7 +115,9 @@ export function silo(high: boolean) {
   // a fence round it all
   for (let i = 0; i < 88; i++) { const a = i / 88 * Math.PI * 2; tube(Math.cos(a) * 128, GROUND, Math.sin(a) * 128, .09, 3, steel); }
   for (const y of [1, 2, 2.95]) part(new THREE.TorusGeometry(128, .035, 3, 88).rotateX(Math.PI / 2), steel, 0, GROUND + y, 0);
+  yield;
   const yard = build();
+  yield;
 
   // ---------- the two leaves ----------
   const leaves = [-1, 1].map((s) => {

@@ -14,7 +14,10 @@ export interface Act {
   dispose(): void;
 }
 
-export type ActFactory = (canvas: HTMLCanvasElement, tier: Tier) => Act;
+export type ActFactory = ((canvas: HTMLCanvasElement, tier: Tier) => Act) & {
+  /** Makes the heavy shapes beforehand, a few at a time, with `rest` in between. The next call of the factory uses them. */
+  ahead?: (tier: Tier, rest: () => Promise<void>) => Promise<void>;
+};
 
 // Before the 860 vh surface story and its copy, the way down takes 400: 170 from the edge of space into the
 // cloud, and 230 from the cloud to standing in the water.
