@@ -33,7 +33,7 @@ export const Contact = () => (
 
 export const BEATS: Beat[] = [
   {
-    act: "home", t: [-1, -0.5, 0.10, 0.20], side: "center",
+    act: "home", t: [-1, -0.5, 0.084, 0.168], side: "center",
     body: (<><h1>{person.name}</h1><p className="lead">{person.title}</p></>),
   },
   {
@@ -52,7 +52,7 @@ export const BEATS: Beat[] = [
     ),
   },
   {
-    act: "home", t: [0.68, 0.72, 0.86, 0.91], side: "left",
+    act: "home", t: [0.571, 0.605, 0.722, 0.764], side: "left",
     body: (<><p className="when">{education.dates}</p><p className="lead">{education.degree}</p><p>{education.school}. {person.place}.</p></>),
   },
   { act: "water", t: [0.13, 0.165, 0.265, 0.295], side: "left", body: <ProjectPanel p={projects.aegis} /> },
