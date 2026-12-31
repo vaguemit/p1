@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { ActFactory } from "@/stage/types";
 import { cue, passes } from "@/stage/cues";
 import { SMOKE, loadShatter, loadSmoke, punch, shake, weather } from "./effects";
+import { HANG, loadGear, type Gear } from "./gear";
 import { loadRanger } from "./ranger";
 import { walker } from "./walker";
 import { nextFrame, Grade, NOISE, Pointer, Rail, clamp, disposeAll, drift, eachMesh, lerp, lightFrom, loadLocal, makeRenderer, mapNoise, offset, readyNoise, ramp, retire, rng, steps, window4 } from "./kit";
@@ -24,7 +25,7 @@ export const createIce: ActFactory = (canvas, tier) => {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(36, 1, 0.3, 9000);
   const grade = new Grade(renderer, tier), pointer = new Pointer();
-  let p = 0, heard = 0, W = 1, H = 1, FLOOR = 0, craftBody: THREE.Object3D = new THREE.Group();
+  let p = 0, heard = 0, W = 1, H = 1, FLOOR = 0, craftBody: THREE.Object3D = new THREE.Group(), gear: Gear | undefined;
   const u = { uT: { value: 0 }, uUp: { value: 0 }, uSun: { value: new THREE.Vector3(0.55, 0.3, -0.78).normalize() }, uBlow: { value: 0 }, uCam: { value: new THREE.Vector3() }, uFloor: { value: 0 }, tSmoke: { value: null as THREE.Texture | null } };
   const cold = { value: 0 }, hot = { value: 0 }, steps_ = tier.name === "high" ? 7 : 4;
   let sheets: Awaited<ReturnType<typeof loadShatter>> | null = null;
@@ -240,7 +241,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         c += S * pow(max(dot(n, normalize(uSun - V)), 0.), 160.) * 2.2; gl_FragColor = vec4(c, 1.);`)]);
       mapNoise(scene);
       grade.prepare(scene, cam);
-      const [[terrain, { model: craft }, smoke, robot, sheet]] = await Promise.all([assets, prepareLight(), readyNoise(renderer)]);
+      const [[terrain, { model: craft, legs }, smoke, robot, sheet]] = await Promise.all([assets, prepareLight(), readyNoise(renderer)]);
       u.tSmoke.value = smoke;
       sheets = sheet;
       for (const [i, q] of pads.entries()) {
@@ -302,7 +303,13 @@ export const createIce: ActFactory = (canvas, tier) => {
         land.add(new THREE.Mesh(g, landMat(null, 1.6)));
       }
       land.position.y = -FLOOR;
-      craftBody = craft;
+      // the hull rides on its legs, so the two move apart when the weight comes on
+      craftBody = new THREE.Group();
+      craftBody.add(craft.getObjectByName("ranger_body")!);
+      gear = await loadGear(craft, legs);
+      if (gear) craftBody.add(gear.root);
+      else if (legs) craftBody.add(legs);
+      craft.add(craftBody);
       ship.add(craft);
       if (robot) {
         friend = walker(robot.model);
@@ -311,10 +318,10 @@ export const createIce: ActFactory = (canvas, tier) => {
       }
       const cone = new THREE.CylinderGeometry(0.3, 0.1, 3.8, 20, 1, true);
       cone.translate(0, -1.9, 0);
-      for (const [x, z] of [[-1.25, -3.9], [1.25, -3.9], [-0.95, 2.4], [0.95, 2.4]] as const) {
+      for (const [x, z] of [[-1.25, -2.9], [1.25, -2.9], [-0.95, 2.4], [0.95, 2.4]] as const) {
         const j = new THREE.Mesh(cone, jetMat);
-        j.position.set(x, 0.62, z);
-        craft.add(j);
+        j.position.set(x, 0.80, z);
+        craftBody.add(j);
         jets.push(j);
       }
       eachMesh(ship, (m, mat) => {
@@ -323,6 +330,7 @@ export const createIce: ActFactory = (canvas, tier) => {
         if (mat.map) mat.map.anisotropy = 8;
       });
       mapNoise(scene);
+      if (gear) gear.root.visible = true;
       await grade.warm(scene, cam);
       done(1);
     },
@@ -365,8 +373,9 @@ export const createIce: ActFactory = (canvas, tier) => {
       fracture.value = ramp(p, 0.348, 0.378);
       // the legs give and push back once: weight arriving, held in the springs
       const land = clamp((p - 0.346) / 0.075), give = Math.exp(-land * 4) * Math.sin(land * 15) * 0.16 * (p > 0.346 && p < 0.79 ? 1 : 0);
-      craftBody.position.y = -give;
-      craftBody.scale.set(1 + give * 0.05, 1 - give * 0.12, 1 + give * 0.05);
+      // they hang at full stretch until the ground takes them, and again as it lifts away
+      craftBody.position.y = p < 0.6 ? HANG * (1 - ramp(p, 0.337, 0.352)) - give : HANG * clamp(ship.position.y / 0.5);
+      gear?.set(clamp((p - 0.19) / 0.115) * (1 - clamp((p - 0.845) / 0.075)), craftBody, ship.position.y);
       // chips jump from under the skids, and later the frost lets go of the hull in flakes
       const shed = clamp((p - 0.782) / 0.07), age = shed > 0 ? 1 + shed : clamp((p - 0.348) / 0.075);
       chips.visible = age > 0 && shed < 1;
@@ -396,7 +405,7 @@ export const createIce: ActFactory = (canvas, tier) => {
 
       // the sheet under each skid breaks as it takes the weight
       const breaking = clamp((p - 0.346) / 0.085);
-      for (const m of broken) m.visible = p > 0.3 && p < 0.97;
+      for (const m of broken) m.visible = p > 0.345 && p < 0.97; // whole until the feet come down on it
       sheets?.play(0.07 + 0.93 * breaking);
       cold.value = ramp(p, 0.38, 0.76) * (1 - ramp(p, 0.79, 0.87));
       jetMat.uniforms.uGo!.value = burnUp * (0.94 + 0.06 * Math.sin(t * 41));
