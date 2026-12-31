@@ -17,10 +17,22 @@ export const BLACKBODY = /* glsl */ `
  * change diffuseColor, roughnessFactor, metalnessFactor, normal and totalEmissiveRadiance.
  * It can read vAt (place on the model), vWorld (place in the world), up (how far the surface faces the sky).
  */
+/**
+ * grime: noise laid on from three sides. stain: the same for shapes a hand wide and more.
+ * With the noise table a stain is one read a side, and a side that adds under a thirtieth is left out.
+ */
+const GRIME = () => {
+  const sides = (f: string) => `(k.x > 0. ? ${f}(p.zy) * k.x : 0.) + (k.y > 0. ? ${f}(p.xz) * k.y : 0.) + (k.z > 0. ? ${f}(p.xy) * k.z : 0.)`;
+  const weigh = `vec3 k = abs(n); k = k * k * k; k = max(k - ${noiseTable.on ? ".03" : ".004"} * (k.x + k.y + k.z), 0.); k /= max(k.x + k.y + k.z, 1e-5);`;
+  return `${noiseTable.on ? "uniform sampler2D tBroad; float wide(vec2 p){ return .933 * textureLod(tBroad, p / 64. + .5, 0.).r; }" : "float wide(vec2 p){ return fbm(p); }"}
+        float grime(vec3 p, vec3 n){ ${weigh} return ${sides("fbm")}; }
+        float stain(vec3 p, vec3 n){ ${weigh} return ${sides("wide")}; }`;
+};
+
 export function weather(mat: THREE.MeshStandardMaterial, name: string, uniforms: Uniforms, body: string) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    if (noiseTable.on) s.uniforms.tNoise = noiseTable.u;
+    if (noiseTable.on) Object.assign(s.uniforms, { tNoise: noiseTable.u, tBroad: noiseTable.broad });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vAt, vWorld;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvAt = transformed; vWorld = (modelMatrix * vec4(transformed, 1.)).xyz;");
@@ -28,7 +40,7 @@ export function weather(mat: THREE.MeshStandardMaterial, name: string, uniforms:
     s.fragmentShader = s.fragmentShader
       .replace("#include <common>", `#include <common>\n#define OCT 3\nvarying vec3 vAt, vWorld; ${names}\n${noiseTable.on ? mapped(NOISE) : NOISE}${BLACKBODY}
         // the same pattern laid on from the side each face points to
-        float grime(vec3 p, vec3 n){ vec3 k = abs(n); k = k * k * k; k /= k.x + k.y + k.z; return (k.x > .004 ? fbm(p.zy) * k.x : 0.) + (k.y > .004 ? fbm(p.xz) * k.y : 0.) + (k.z > .004 ? fbm(p.xy) * k.z : 0.); }
+${GRIME()}
         // tilt a normal by the slope of a height given in metres
         vec3 rough3(vec3 n, float h){ vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition), a = cross(dy, n), b = cross(n, dx); float d = dot(dx, a); if (abs(d) < 1e-9) return n; return normalize(abs(d) * n - sign(d) * (dFdx(h) * a + dFdy(h) * b)); }`)
       .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
