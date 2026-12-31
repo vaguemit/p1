@@ -47,7 +47,7 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
  */
 const PASSAGE: Partial<Record<string, readonly [air: string, melt: number, zoom: number, drift: number, at: string]>> = {
   "home earth": ["#a89a86", .10, 1.0, 0, "36% 60%"], // the same tailgate, the same lane, a later hour
-  "earth launch": ["#b9b2a4", .72, 1.12, 4, "50% 50%"], // up off the water
+  "earth launch": ["#9caeb4", .14, 1.0, 0, "57% 47%"], // the drone in an open sky, then the nose of a ship in the same place
   "launch orbit": ["#070b14", .22, 1.12, -4, "50% 30%"], // over the edge of the Earth
   "orbit saturn": ["#010204", .12, 1.05, 0, "50% 50%"], // the lone ship gives way to Saturn, by itself
   "saturn wormhole": ["#010204", .12, 1.05, 0, "78% 56%"],
