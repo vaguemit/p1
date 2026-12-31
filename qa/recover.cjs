@@ -37,7 +37,7 @@ const url = process.env.QA_URL || "http://127.0.0.1:3210/";
       const seen = await page.evaluate(() => [...document.querySelectorAll(".bh canvas")].map((c) => c.getContext("webgl2").isContextLost()));
       assert.deepEqual(seen, [false, false], which + " " + when);
       const shot = await page.screenshot({ path: process.env.SHOTS ? `${process.env.SHOTS}/${which}-${when}.png` : undefined });
-      // The disc is orange on black: never a white or an empty page.
+      // The disc is cream and gold on black: never a white or an empty page.
       const tone = await page.evaluate(async (b64) => {
         const i = new Image(); i.src = "data:image/png;base64," + b64; await i.decode();
         const c = document.createElement("canvas"); c.width = 96; c.height = 54;
@@ -46,7 +46,7 @@ const url = process.env.QA_URL || "http://127.0.0.1:3210/";
         for (let n = 0; n < d.length; n += 4) { r += d[n]; b += d[n + 2]; }
         return [r, b].map((v) => v / (96 * 54));
       }, shot.toString("base64"));
-      assert(tone[0] > 15 && tone[0] < 120 && tone[0] > tone[1] * 1.5, `${which} ${when}: wrong picture ${tone}`);
+      assert(tone[0] > 15 && tone[0] < 120 && tone[0] > tone[1] * 1.2, `${which} ${when}: wrong picture ${tone}`);
       console.log("black hole back after losing", which, when, tone.map((v) => v.toFixed(0)).join("/"));
     };
     const lit = await page.screenshot();
