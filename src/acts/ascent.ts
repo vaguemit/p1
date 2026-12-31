@@ -50,9 +50,9 @@ export function ascent(tier: Tier, u: Uniforms) {
     uniforms: u, transparent: true, depthWrite: false,
     vertexShader: `uniform float time, lift; attribute vec4 seed; varying vec2 coord; varying vec4 state;
       void main(){
-        float a = seed.y * 6.283, far = 34. + 150. * seed.z; vec3 c = vec3(cos(a) * far, 95. + seed.x * 260., sin(a) * far);
+        float a = seed.y * 6.283, far = 34. + 150. * seed.z; vec3 c = vec3(cos(a) * far, 178. + seed.x * 215., sin(a) * far);
         vec4 e = modelViewMatrix * vec4(c, 1.); float big = 46. + 60. * seed.w; e.xy += position.xy * vec2(big * 1.7, big);
-        coord = uv * 2. - 1.; state = vec4(seed.w, seed.z, seed.y, smoothstep(9., 48., -e.z) * mix(.35, 1., smoothstep(85., 125., -e.z)) * smoothstep(24., 60., lift) * (1. - smoothstep(230., 330., lift)));
+        coord = uv * 2. - 1.; state = vec4(seed.w, seed.z, seed.y, smoothstep(9., 48., -e.z) * mix(.35, 1., smoothstep(85., 125., -e.z)) * smoothstep(62., 105., lift) * (1. - smoothstep(230., 330., lift)));
         gl_Position = state.w > .003 ? projectionMatrix * e : vec4(2., 2., 2., 1.); }`,
     fragmentShader: `#define OCT 4
       ${NOISE} varying vec2 coord; varying vec4 state;
