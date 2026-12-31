@@ -150,19 +150,19 @@ function suppliedCorn(m: THREE.Group, inst: THREE.InstancedBufferAttribute) {
 const OLD_PAINT = /* glsl */ `
   vec3 k = abs(face); vec2 lay = k.x > max(k.y, k.z) ? vAt.zy : k.y > k.z ? vAt.xz : vAt.xy; // laid out along the panel
   float side = 1. - smoothstep(.5, .8, k.y), low = smoothstep(1.05, .35, vAt.y);
-  float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 11., lay.y * .9 + 4.));
+  float broad = grime(vAt * 1.25 + 3., face), flake = grime(vAt * 4.3 + 9., face), fine = fbm(lay * 23.), run = fbm(vec2(lay.x * 3.4 + .5 * broad, lay.y * .7 + 4.)); // rain stains a hand wide, not brushed lines
   // chalked white under years of slate-green dirt. Rain has pulled it into streaks, and white shows only where it washed or flaked
   vec3 paint = mix(vec3(.38,.44,.40), vec3(.55,.60,.53), smoothstep(.36, .62, broad));
-  float film = clamp(.92 + 1.5 * (.47 - broad) + side * 1.25 * (run - .46) + .5 * (fine - .5), .40, 1.);
+  float film = clamp(.92 + 1.5 * (.47 - broad) + side * .85 * (run - .46) + .5 * (fine - .5), .40, 1.);
   paint = mix(paint, mix(vec3(.044,.070,.064), vec3(.076,.088,.066), smoothstep(.42, .66, flake)), film * .94) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
   float peel = smoothstep(.62, .69, wear), rust = smoothstep(.572, .63, wear + .12 * (fine - .5)), lip = smoothstep(.535, .560, wear) * (1. - peel);
   float below = smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low) * side * smoothstep(.40, .62, run);
-  vec3 steel = mix(vec3(.225,.19,.165), vec3(.13,.115,.105), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
+  vec3 steel = mix(vec3(.175,.128,.100), vec3(.105,.082,.070), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
   paint = mix(paint, vec3(.44,.45,.43), lip * .34); // the lifted rim still shows clean white
   // long scrapes along the doors
-  float scrape = smoothstep(.66, .76, vn(vec2(lay.x * 3., lay.y * 120.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.)) * side * smoothstep(.75, 1., vAt.y);
+  float scrape = .6 * smoothstep(.72, .80, vn(vec2(lay.x * 3., lay.y * 90.))) * smoothstep(.64, .74, vn(lay * vec2(2.1, 6.) + 17.)) * side * smoothstep(.75, 1., vAt.y);
   paint = mix(paint, vec3(.50,.51,.49), scrape * .32);
   paint = mix(paint, oxide * 1.1, below * .8);
   // It left the factory white. Years of soil have turned most of it slate, unevenly: the old white
@@ -173,8 +173,21 @@ const OLD_PAINT = /* glsl */ `
   paint = mix(paint, mix(steel, oxide, rust), peel);
   float dust = clamp(.10 + low * (.62 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
   diffuseColor.rgb = mix(paint, vec3(.330,.245,.155), dust * .9);
-  roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = .35 * peel * (1. - rust) * (1. - dust);
+  roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = 0.; // bare spots are primer and rust, never mirrors
   normal = rough3(normal, .0011 * lip - .0014 * peel + .0009 * rust * fine);`;
+
+/** The tyres, in the wheel's own frame: an off-road tread, a moulded sidewall, and the road packed into both. */
+const RUBBER = /* glsl */ `
+  float r = length(vAt.yz), turn = atan(vAt.y, vAt.z) * 9.55, across = vAt.x * 26.; // 60 blocks around, about 4 cm wide
+  float px = fwidth(across) + fwidth(vAt.y * 26.) + fwidth(vAt.z * 26.), near = smoothstep(1.1, .25, px);
+  float shoulder = smoothstep(.350, .368, r), row = floor(across), stagger = .5 * mod(row, 2.);
+  vec2 cell = abs(fract(vec2(turn + stagger + .22 * sin(across * 3.1), across)) - .5);
+  float groove = max(smoothstep(.36, .44, cell.x), smoothstep(.39, .46, cell.y)) * shoulder * near;
+  float ribs = smoothstep(.30, .40, abs(fract(turn * 1.5) - .5)) * smoothstep(.325, .335, r) * (1. - shoulder) * near, rings = smoothstep(.0045, .001, min(abs(r - .318), abs(r - .272))) * near;
+  float soil = grime(vAt * 6., face), packed = clamp(.30 + .55 * groove + .55 * (soil - .4) + .25 * shoulder, 0., .92);
+  bool tyre = r > .235;
+  vec3 rubber = mix(vec3(.020,.020,.021), vec3(.040,.038,.036), soil) * (1. - .55 * groove) * (1. + .35 * rings);
+  if (tyre) { diffuseColor.rgb = mix(rubber, vec3(.245,.178,.112) * (.72 + .5 * soil), packed * .80); roughnessFactor = .93; normal = rough3(normal, -.0065 * groove + .0022 * ribs + .0016 * rings); }`;
 
 export const createEarth: ActFactory = (canvas, tier) => farm(canvas, tier, false);
 export const createHome: ActFactory = (canvas, tier) => farm(canvas, tier, true);
@@ -673,7 +686,12 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   const blob = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 6.6), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
     vertexShader: "varying vec2 vUv; void main(){ vUv = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }",
-    fragmentShader: "varying vec2 vUv; void main(){ float r = length(pow(abs(vUv), vec2(2.4))); gl_FragColor = vec4(.02,.014,.01, (1.-smoothstep(.45,1., r)) * .84); }",
+    // the soft shade of the body, and the dark patch where each tyre presses on the ground
+    fragmentShader: `varying vec2 vUv; void main(){
+      vec2 q = vUv * vec2(1.55, 3.3); float r = length(pow(abs(vUv), vec2(2.4))), body = (1. - smoothstep(.40, 1., r)) * .74;
+      vec2 front = (abs(q - vec2(0., -1.84)) - vec2(.81, 0.)) * vec2(1., 1.), rear = abs(q - vec2(0., 1.635)) - vec2(.96, 0.);
+      float tyre = max(1. - smoothstep(.05, 1., length(front / vec2(.21, .36))), 1. - smoothstep(.05, 1., length(rear / vec2(.34, .36))));
+      gl_FragColor = vec4(.018,.013,.010, 1. - (1. - body) * (1. - .80 * tyre)); }`,
   }));
   blob.rotation.x = -Math.PI / 2;
   blob.position.y = 0.02;
@@ -1063,7 +1081,13 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       // Paint that was white once: chalked by the sun, stained blue-grey, lifting off in flakes down
       // to primer and rust, with road dust climbing from the sills. It hides the model's own red.
       const lacquer = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+      let rubber: THREE.MeshStandardMaterial | undefined;
       eachMesh(truck, (m, mat) => {
+        if (mat.name === "black" && (m.name + m.parent?.name).includes("wheel_")) {
+          rubber ??= weather(Object.assign(mat.clone(), { name: "rubber" }), "tyre", {}, RUBBER);
+          m.material = rubber;
+          return;
+        }
         if (mat.name !== "paint" && mat.name !== "chrome") return;
         if (!lacquer.has(mat)) {
           const next = tier.name === "low" || mat.name === "paint" ? mat : coated(mat, { anisotropy: 0.5 });
