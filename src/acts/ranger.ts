@@ -2,12 +2,18 @@
 import * as THREE from "three";
 import { weather } from "./effects";
 import { eachMesh, loadLocal } from "./kit";
+import type { Nozzles } from "./plume";
 import type { Tier } from "@/stage/tier";
 
 /** The stern port faces -Z this far behind the middle, and this high above the feet. */
 export const STERN = 6, AXLE = 1.31;
 /** Middle of each engine pair at the stern. */
 export const ENGINES = [[-1.16, 1.25], [1.16, 1.25]] as const;
+/** The outlets as the supplied model has them: boxes .76 by .48 m and .8 m deep, with a vane across the middle. */
+export const OUTLETS: Nozzles = {
+  at: ENGINES.map(([x, y]) => [x, y, -5.76] as const), half: [.39, .235], box: true, long: 15, wide: 3.6, deep: .72,
+  hot: 0xd4e4ff, cool: 0x6c93e6, power: .85, light: [22, 5],
+};
 
 const PAINTED = /^(hull|white|black|wing)$/;
 
