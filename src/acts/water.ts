@@ -212,8 +212,9 @@ export const createWater: ActFactory = (canvas, tier) => {
       }
       float rings(vec2 q){
         float h = 0.;
-        for (int i = 0; i < 6; i++){ float d = length(q - uSrc[i].xy); float r = uSrc[i].w;
+        for (int i = 0; i < 6; i++){ if (abs(uSrc[i].z) < .002) continue; float d = length(q - uSrc[i].xy); float r = uSrc[i].w;
           h += uSrc[i].z * sin((d - r) * 11. - uT * 4.6) * exp(-(d - r) * 1.15) * step(r, d) * .013; }
+        if (uWash + abs(uLand.y) < .002) return h;
         float d = length(q); h += uWash * sin(d * 3.4 - uT * 15.) * exp(-abs(d - 6.) * .22) * .06;
         // the swell pushed out by four tonnes of craft arriving at once
         float e = d - uLand.x; h += uLand.y * cos(e * 1.9) * exp(-e * e * .22) * .16;
@@ -353,7 +354,7 @@ ${NOISE}
         float lace = smoothstep(.56, .70, rip) * smoothstep(.44, .62, fine) * close * .5;
         float veins = lace + (1. - .82 * close) * clamp(smoothstep(.58, .82, scuff * .55 + fine * .55) * .55 + threads * smoothstep(.40, .62, fine) * .8, 0., 1.) * smoothstep(.06, .40, vH);
         float cap = smoothstep(.93 - fine * .16, 1., vH) * .8;
-        float foot = smoothstep(.10, .0, vH) * smoothstep(.40, .75, fbm(vW.xz * .16 + uT * .1)) * .6;
+        float foot = vH < .10 ? smoothstep(.10, .0, vH) * smoothstep(.40, .75, fbm(vW.xz * .16 + uT * .1)) * .6 : 0.;
         vec3 foam = mix(vec3(.36,.385,.39), vec3(.80,.76,.68), back * .9) * mix(1., .78, uStorm);
         // from far away nothing on it moves: it could be a mountain range
         float told = smoothstep(2350., 1250., D);
@@ -364,6 +365,7 @@ ${NOISE}
         fog = max(fog, exp(-vW.y / (H * .10 + 2.)) * .72 * smoothstep(130., 380., D));
         c = mix(c, hz, clamp(fog, 0., 1.));
         float a = 1. - smoothstep(.965, 1., vH + (fine - .5) * .10);
+        if (a < .004) discard; // the clear lip must not hide the face behind it
         gl_FragColor = vec4(c, a * uWall.z);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -373,6 +375,21 @@ ${NOISE}
   wall.frustumCulled = false;
   wall.renderOrder = 2;
   scene.add(wall);
+  // The wave has soft edges, so it is drawn last. Its solid part goes first, a hair further back and in
+  // one plain hazed colour, so that the sea and sky behind it are never worked out.
+  const solid = new THREE.Mesh(wallGeo, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+    uniforms: wallMat.uniforms, vertexShader: wallMat.vertexShader, fragmentShader: `uniform vec4 uWall; uniform sampler2D tSky; varying vec3 vW; varying float vH;
+      void main(){ if (vH > .90) discard; vec3 V = vW - cameraPosition; vec3 d = normalize(vec3(V.x, .035 * length(V), V.z));
+        vec3 hz = texture2D(tSky, vec2(atan(d.x, d.z) / 6.2831853, sqrt(asin(d.y) / 1.5707963))).rgb;
+        gl_FragColor = vec4(mix(mix(vec3(.022,.030,.034), vec3(.10,.125,.125), vH), hz, 1. - exp(-length(V) * .00062)), 1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  solid.frustumCulled = false;
+  solid.renderOrder = -1;
+  scene.add(solid);
 
   // ---------- spray and mist: soft camera-facing puffs ----------
   const puffs = (n: number, vert: string, frag: string, seed: number) => {
@@ -797,6 +814,7 @@ ${NOISE}
     w.y = lerp(168, 104, far);
     w.z = ramp(p, 0.04, 0.1) * (1 - ramp(p, 0.968, 0.976));
     wall.visible = crest.visible = w.z > 0.001;
+    solid.visible = w.z > 0.999;
 
     // companion: wades past, stops with one look at the horizon, then runs for the ship
     const s1 = PAUSE * ramp(p, 0.25, 0.5);
