@@ -1,9 +1,9 @@
 /** Heavy lift. All flight, service-arm and exhaust positions are functions of scroll. */
 import { cue, passes } from "@/stage/cues";
 import * as THREE from "three";
-import { LIFT, liftTime, type ActFactory } from "@/stage/types";
+import { REVEAL, STAGING, hullTime, liftTime, type ActFactory } from "@/stage/types";
 import { assembly } from "./parts";
-import { BELOW, STAGING, collar, exhaust, flash, lettering, onHull, stringers } from "./staging";
+import { BELOW, altitude, collar, exhaust, flash, lettering, onHull, stringers } from "./staging";
 import { ascent } from "./ascent";
 import { AXLE, STERN, loadRanger } from "./ranger";
 import { Grade, NOISE, STARS, Rail, lightFrom, makeRenderer, mapNoise, readyNoise, disposeAll, ramp, rng, window4 } from "./kit";
@@ -193,10 +193,11 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         float glow=max(dot(d,normalize(vec3(.18,.093,-1.))),0.);
         vec3 c=mix(vec3(.045,.113,.184),vec3(.78,.66,.54),exp(-h*5.));
         vec3 cloud=mix(vec3(.18,.19,.24),vec3(1.04,.91,.77),smoothstep(.24,.77,m));
-        c=mix(c,cloud,.86*smoothstep(.33,.69,n+.24*(m-.5))*smoothstep(0.,.12,h));
+        c=mix(c,cloud,.86*smoothstep(.33,.69,n+.24*(m-.5))*smoothstep(0.,.12,h)*(1.-smoothstep(.02,.42,space)));
         c+=vec3(1.,.64,.33)*(pow(glow,46.)*.66+pow(glow,290.)*.95+smoothstep(.99989,.99994,glow)*8.)*(1.-smoothstep(.44,.74,n));
-        vec3 night=vec3(.001,.002,.008)+vec3(.72,.85,1.)*star(d,95.);
-        gl_FragColor=vec4(mix(c,night,space),1.);
+        vec3 azure=mix(vec3(.052,.168,.360),vec3(.34,.50,.66),exp(-h*4.2)), deep=mix(vec3(.006,.024,.082),vec3(.045,.150,.36),exp(-h*4.6));
+        c=mix(c,azure,smoothstep(.0,.40,space)); c=mix(c,deep,smoothstep(.30,.80,space)); c=mix(c,vec3(.001,.003,.012)+deep*.22,smoothstep(.70,1.,space));
+        gl_FragColor=vec4(c+vec3(.72,.85,1.)*star(d,95.)*smoothstep(.72,1.,space),1.);
         ${tone}
       }`,
   }));
@@ -215,16 +216,17 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       uniforms:{...u,fire:x<0?fireL:fireR,width:{value:width},phase:{value:x}},
       transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,
       vertexShader:`uniform float fire,width,lift;
-        varying vec2 q;
+        varying vec2 q; varying float thin;
         void main(){
+          thin=smoothstep(60.,430.,lift);
           float v=1.-uv.y;
           q=vec2(position.x*2.,v);
-          vec3 pos=vec3(position.x*width*9.,-v*fire*min(77.,lift+8.5),0.);
+          vec3 pos=vec3(position.x*width*9.*(1.+1.9*thin*smoothstep(0.,.35,v)),-v*fire*min(77.,lift+8.5),0.);
           gl_Position=projectionMatrix*modelViewMatrix*vec4(pos,1.);
         }`,
       fragmentShader:`#define OCT 3
         ${NOISE}
-        uniform float time,fire,phase,lift;varying vec2 q;
+        uniform float time,fire,phase,lift;varying vec2 q; varying float thin;
         void main(){
           float y=q.y;
           float flow=y*min(1.,(lift+8.5)/77.);
@@ -234,9 +236,10 @@ export const createLaunch: ActFactory = (canvas,tier) => {
           float hot=exp(-x*x/(w*w)*1.7);
           float fade=(1.-smoothstep(.23,.98,flow+.18*(n-.5)))*fire;
           // standing shocks: the jet pinches and flares, brightest where it pinches
-          float cell=y*min(77.,lift+8.5)/4.6, knot=pow(.5+.5*cos(cell*6.283),5.)*exp(-cell*.42)*exp(-x*x*34.);
+          float cell=y*min(77.,lift+8.5)/4.6, knot=pow(.5+.5*cos(cell*6.283),5.)*exp(-cell*.42)*exp(-x*x*34.)*(1.-.85*thin);
           vec3 c=mix(vec3(2.8,.6,.08),vec3(10.,6.9,4.5),hot*exp(-flow*4.))+vec3(7.,8.,10.)*knot;
-          gl_FragColor=vec4(c,fade*(hot+.26*exp(-x*x*4.))*(.58+.66*n));
+          c=mix(c,vec3(1.5,.86,.62)+vec3(7.,6.,5.)*exp(-flow*9.)*hot,thin*.6);
+          gl_FragColor=vec4(c,fade*(1.-.45*thin*smoothstep(.02,.4,flow))*(hot+.26*exp(-x*x*4.))*(.58+.66*n));
           ${tone}
         }`,
     }));
@@ -321,6 +324,10 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   const burn=exhaust(u);
   burn.fire.position.set(0,-7,1); burn.veil.position.set(0,-9,1); burn.gas.position.set(0,30.2,1.6);
   lower.add(burn.fire,burn.veil); upper.add(burn.gas);
+  // the second engine: it lights in the open, once the empty stage is clear of it
+  const next=exhaust(u,.34,1), nextLight=new THREE.PointLight(0xffb070,0,90);
+  next.fire.position.set(0,24.4,.5); next.veil.position.set(0,21,.5); nextLight.position.set(0,24,1);
+  upper.add(next.fire,next.veil,nextLight);
   const wake=ascent(tier,u);
   scene.add(wake.column,wake.deck); rocket.add(wake.cone);
   // ---------- igniters: showers of sparks across the bells, then debris thrown out by the blast ----------
@@ -370,7 +377,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
   grade.sun=key.position.clone().sub(key.target.position).normalize();
   // Seen along the skin from a hand's breadth away, the lacquer would mirror nothing but glare.
   const gloss=(coat:number,around:number)=>{ const m=lower.material as THREE.MeshPhysicalMaterial; if("clearcoat" in m) m.clearcoat=coat; scene.environmentIntensity=around; };
-  let p=0, heard=0, far=0;
+  let p=0, heard=0, far=0, reveal=1, hullHeard=0;
   const daylight=key.position.clone(), daycolor=key.color.clone();
   return {
     async load(report){
@@ -397,7 +404,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       await grade.warm(scene,cam);
       report(1);
     },
-    setProgress(x){p=liftTime(x);far=Math.max(0,(x-LIFT)/(1-LIFT));},
+    setProgress(x){p=liftTime(x);far=hullTime(x);reveal=Math.min(1,x/REVEAL);},
     resize(w,h){
       renderer.setSize(w,h,false);
       grade.resize(w,h);
@@ -408,21 +415,27 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       const out=far>0, shot=far<STAGING.part?10:far<STAGING.away?11:12;
       if(out){
         if(shot!==view){ if(view===10&&shot===11) cue("clunk",1); grade.cut(); view=shot; }
-        u.time.value=t; u.uOut.value=1; u.lift.value=400; u.uDrift.value=far*.05; u.uBlue.value=shot===12?1:.12; u.uHeight.value=shot===12?.026:.018;
+        if(passes(hullHeard,far,STAGING.relight)) cue("ignite",.5);
+        hullHeard=far;
+        u.time.value=t; u.uOut.value=1; u.lift.value=400; u.uDrift.value=far*.05;
+        const high=altitude(far,u.uUp.value); u.uBlue.value=high.blue; u.uHeight.value=high.height;
         for(const o of [pad,arms,distance,lamps,steam,burst,lines.mesh,flakes,vents,wake.column,wake.deck,wake.cone,jets]) o.visible=false;
         rocket.position.set(0,0,0); rocket.rotation.z=0; gloss(.04,.34);
-        onHull(far,t,cam,lower,u.uUp.value);
-        key.position.set(shot===12?-46:38,shot===12?62:66,64); key.color.setRGB(1,.93,.82); key.intensity=shot===12?4.6:4.2;
+        const burning=1-ramp(far,STAGING.cutoff-.012,STAGING.cutoff+.018), second=ramp(far,STAGING.relight,STAGING.relight+.05);
+        onHull(far,t,cam,lower,Math.max(burning,.6*second));
+        key.position.set(48,64,56); key.color.setRGB(1,.93,.83); key.intensity=4.2;
         heat.value=.4; frost.value=0;
-        const burning=1-ramp(far,STAGING.part-.03,STAGING.part-.004);
         burn.uGo.value=burning*(.92+.08*Math.sin(t*37)); burn.fire.visible=burn.veil.visible=burning>.01;
         burn.uPuff.value=Math.min(1,Math.max(0,(far-STAGING.part)/.16)); burn.gas.visible=shot===11&&burn.uPuff.value>0&&burn.uPuff.value<1;
         light.intensity=burning*900;
+        const flare=1+1.6*window4(far,STAGING.relight,STAGING.relight+.012,STAGING.relight+.02,STAGING.relight+.06);
+        next.uGo.value=second*(.62+.05*Math.sin(t*41)); next.fire.visible=next.veil.visible=second>.01; next.gas.visible=false;
+        nextLight.intensity=second*flare*520*(1+.05*Math.sin(t*41));
         cam.updateMatrixWorld();
         grade.haze(0,cam,nozzle.set(0,-9,0),[9,0]); grade.haze(1,cam,trail.set(0,-27,0),[17,0]);
         grade.shine(cam,sunAt,0,0);
         // warm, a little washed, as film exposed for the cloud tops
-        const warm=shot===12?0:1;
+        const warm=.6*(1-ramp(far,.1,.95));
         (grade.u.uGain!.value as THREE.Color).setRGB(1+.05*warm,1-.01*warm,1-.10*warm);
         grade.u.uExposure!.value=.86+.9*flash(far); grade.u.uBloom!.value=.2;
         grade.u.uAperture!.value=0; grade.u.uGrain!.value=.012; grade.u.uHalation!.value=.09;
@@ -431,7 +444,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
         return;
       }
       if(u.uOut.value){ u.uOut.value=0; gloss(.35,1); lower.position.set(0,0,0); lower.rotation.set(0,0,0); cam.up.set(0,1,0); key.position.copy(daylight); key.color.copy(daycolor); key.intensity=4.1; (grade.u.uGain!.value as THREE.Color).setRGB(1,1,1); }
-      burn.fire.visible=burn.veil.visible=burn.gas.visible=false;
+      burn.fire.visible=burn.veil.visible=burn.gas.visible=next.fire.visible=next.veil.visible=false; nextLight.intensity=0;
       if(passes(heard,p,.119)) cue("ignite",.7,-.2);
       if(passes(heard,p,.143)) cue("ignite",1,.2);
       if(passes(heard,p,.215)) cue("clunk",.9);
@@ -444,7 +457,7 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       u.time.value=t;
       u.lift.value=lift;
       u.fire.value=fire;
-      u.space.value=ramp(p,.58,.998);
+      u.space.value=.84*ramp(p,.40,1);
       arms.rotation.y=1.48*ramp(p,.015,.195);
       rocket.position.y=8.5+lift;
       rocket.rotation.z=-.32*ramp(p,.65,1);
@@ -471,6 +484,8 @@ export const createLaunch: ActFactory = (canvas,tier) => {
       if(lines.mesh.visible) lines.step(dt,wind);
       const load=fire*(1-.8*ramp(p,.3,.62)), s=shake(t,load*(view===2?1.5:1),.0075);
       rail.apply(cam,p,s);
+      // we were looking up after the drone: come down the ship from its nose to the pad
+      if(reveal<1){ const k=1-ramp(reveal,.12,1); cam.rotateX((.345+.24*Math.max(0,1-cam.aspect))*k); cam.rotateY(.035*k); }
       punch(cam,3.2*window4(p,.14,.18,.24,.38),s.roll);
       cam.position.y=Math.max(cam.position.y+lift,1.7);
       cam.updateMatrixWorld();
