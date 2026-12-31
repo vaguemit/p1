@@ -38,7 +38,7 @@ const AHEAD: Partial<Record<ActId, string[]>> = {
   water: ["/models/fx/smoke.webp", "/models/local/ranger.glb", "/models/local/gear.glb", "/models/local/tars.glb"],
   ice: ["/models/local/ice.glb","/models/local/ranger.glb","/models/local/gear.glb","/models/fx/shatter.bin","/models/fx/smoke.webp"],
   wormhole: ["/models/local/ring.glb","/models/local/ranger.glb"],
-  blackhole: ["/models/local/ring.glb"],
+  blackhole: ["/models/local/ring.glb","/models/local/ranger.glb"],
   tesseract: ["/models/tesseract.glb"],
 };
 /**
