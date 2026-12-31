@@ -82,10 +82,10 @@ export class Reins {
   }
 
   /** The film's next position. It gathers speed and comes to rest like something with weight. */
-  follow(at: number, to: number, len: number, height: number, dt: number): number {
+  follow(at: number, to: number, len: number, height: number, dt: number, pace = PACE): number {
     if (dt <= 0) return at;
     if (!this.pushing) { this.speed = 0; return at + (to - at) * (1 - Math.exp(-dt * 4.2)); }
-    const time = .25, most = PACE * height / len * time, w = 2 / time, x = w * dt;
+    const time = .25, most = pace * height / len * time, w = 2 / time, x = w * dt;
     const e = 1 / (1 + x + .48 * x * x + .235 * x * x * x), gap = Math.min(most, Math.max(-most, at - to)), aim = at - gap;
     const k = (this.speed + w * gap) * dt;
     this.speed = (this.speed - w * k) * e;
