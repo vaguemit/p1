@@ -5,10 +5,16 @@
  */
 /** Radians per second: one turn takes 57 seconds. */
 const RATE = -.11;
-let angle = 0;
+let angle = 0, haste = 1, wanted = 1;
 
 export const spin = () => angle;
 /** Carries the ship on. The page's main clock calls this once per frame, whichever chapter is open. */
-export const turnOn = (dt: number) => { angle = (angle + RATE * dt) % (Math.PI * 2); };
+export const turnOn = (dt: number) => {
+  haste += (wanted - haste) * (1 - Math.exp(-dt * 1.4));
+  wanted = 1;
+  angle = (angle + RATE * haste * dt) % (Math.PI * 2);
+};
+/** Turns it faster for as long as a shot asks for it, every frame; it gathers and loses the speed gradually. */
+export const quicken = (times: number) => { wanted = times; };
 /** Stops it at a known moment, for still pictures. */
 export const holdAt = (seconds: number) => { angle = RATE * seconds; };
