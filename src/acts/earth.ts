@@ -297,7 +297,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           // Keep the narrow swath off the moving, low-resolution terrain mesh.
           float shore = -soil.y + .055*q.x;
           far *= 1.-smoothstep(134.,138.,shore);
-          if (uDir > 0.) far *= smoothstep(1.4,4.4,crossing(q.xz));
+          far *= smoothstep(1.4,4.4,crossing(q.xz));
         #endif
         q.y = q.y * mix(.02, ${TOP.toFixed(2)}, far) * (1. - flat_) + hill; vW = q; gl_Position = projectionMatrix * viewMatrix * vec4(q, 1.); }`,
     fragmentShader: `#define OCT 4\n${NOISE}${sky_}${light_} uniform float ${home ? "uS, " : ""}uHouse; uniform vec3 uAir; varying vec3 vW; varying float vTop, vLift; ${YARD} ${home ? HOUSE_SHADE : ""}
@@ -364,7 +364,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           if(dry > -1.) alb = mix(alb, mix(dirt,grass,.60)*vec3(1.,.87,.70)*(.52+.48*tuft)*(.80+.34*broad),smoothstep(-1.,0.,dry));
           // what the harvester leaves: pale chopped straw in the lines of the old rows
           float drill = abs(fract(vW.x / .76) - .5) * 2.;
-          vec3 stubble = uDir > 0. ? mix(vec3(.235,.18,.095), vec3(.13,.095,.052), smoothstep(.3,.9,drill) * (1. - .6 * pz)) * (.45 + .95 * tuft) : mix(dirt, grass, .62) * .52;
+          vec3 stubble = uDir > 0. ? mix(vec3(.235,.18,.095), vec3(.13,.095,.052), smoothstep(.3,.9,drill) * (1. - .6 * pz)) * (.45 + .95 * tuft) : vec3(.034,.036,.016) * (.5 + tuft);
           cut_ *= 1. - smoothstep(-2.5,-.5,dry); alb = mix(alb, stubble, cut_ * step(${EDGE.toFixed(2)}, ax)); corn *= 1. - cut_;
         #endif
         if (corn > 0.) {
@@ -410,6 +410,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
           float lum = dot(can, vec3(.30,.59,.11));
           can = mix(can, lum * vec3(.80,1.13,.34), .72) * mix(.92, 1.06, patch_);
           can = mix(floor_, can, smoothstep(.35,.85,vLift));
+        #endif
+        #ifdef FIELD
+          if (uDir < 0.) can *= mix(.22, 1., smoothstep(2.0, 5.2, cross_));
         #endif
         alb = mix(alb, can, corn);
         #ifdef FIELD
@@ -718,9 +721,10 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
   };
   // We leave the farm behind the truck (to RISE), the drone goes over us (to FLYBY), and we come down out of the sky
   // to meet the truck head on (to AIR). From there on we travel with it.
-  const RISE = .060, FLYBY = .098, AIR = .235, PLOUGH = .72, TURN = .515;
-  const CUTS = [.165, AIR, .375, .486, .525, .549, .652, .692, .848];
-  const HEADON = 1, FOLLOW = 2, WHEEL = 3, THREAT = 4, SIDE = 5, LEAVING = 6, INSIDE = 7, BREACH = 8, OPEN = 9;
+  const RISE = .060, FLYBY = .098, AIR = .235, PLOUGH = .692, TURN = .515;
+  const DEEP = .692, OVERHEAD = .736;
+  const CUTS = [.165, AIR, .375, .486, .525, .549, .652, DEEP, OVERHEAD, .848];
+  const HEADON = 1, FOLLOW = 2, WHEEL = 3, THREAT = 4, SIDE = 5, LEAVING = 6, INSIDE = 7, WAKE = 8, BREACH = 9, OPEN = 10;
   let view = -1;
   let take = -1;
   const AXLES = 3.47, spring: [number,number][] = [[0,0],[0,0],[0,0]]; // heave, pitch, roll and their speeds
@@ -764,11 +768,11 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     { p: .664, pos: [1.7, 3.35, -10.6], at: [0, 1.25, 0], fov: 36, roll: -.015 },
     { p: .682, pos: [1.0, 3.1, -7.4], at: [0, 1.35, 0], fov: 44, roll: -.02 },
     { p: .6919, pos: [.45, 2.55, -4.2], at: [0, 1.6, 0], fov: 56, roll: -.03 },
-    // out from under its tail, the drone running ahead
-    { p: .692, pos: [.35, 2.45, 5.0], at: [.3, 2.2, -9], fov: 53, roll: .015 },
-    { p: .710, pos: [.4, 3.15, 7.8], at: [.3, 2.7, -9], fov: 50 },
-    { p: .727, pos: [.3, 3.25, 8.2], at: [.3, 2.75, -9], fov: 50, roll: -.01 },
+    // deep in it now, corn to every side: high behind, one furrow running up the picture to the truck
+    { p: DEEP, pos: [2.3, 8.0, 24.5], at: [-1.4, -1.0, -6], fov: 40, roll: .012 },
+    { p: OVERHEAD - .0001, pos: [1.7, 6.6, 18.5], at: [-1.1, -1.4, -8], fov: 41, roll: -.008 },
     // up, until it looks straight down on the path the truck leaves, and down again behind it as the light opens ahead
+    { p: OVERHEAD, pos: [.2, 13.5, 11.5], at: [0, .4, -.6], fov: 43, roll: .02 },
     { p: .754, pos: [0, 19, 8.6], at: [0, 0, 1.2], fov: 41, roll: .04 },
     { p: .775, pos: [0, 17, 8.2], at: [0, 0, .4], fov: 42, roll: -.01 },
     { p: .806, pos: [.3, 7.2, 12.4], at: [0, 1.4, -6], fov: 46 },
@@ -811,7 +815,9 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     angle = angled;
     view = seen;
     u.uDir.value = dir;
-    u.uLane.value = EDGE;
+    // the lane has fallen away behind once the truck is deep in the crop
+    const closed = view === WAKE || view === BREACH;
+    u.uLane.value = closed ? 0 : EDGE;
     slid = dS;
     lastS = S;
     const v = clamp(Math.abs(dS) / Math.max(dt, 1e-3) / 17);
@@ -820,10 +826,11 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
     const turn = take !== 0 && !home ? X - drive(TURN) : -1e4;
     u.uTurnDistance.value = turn;
     // the harvester works steadily towards us, and is alongside just as the truck has swung clear of its head
-    u.uCross.value = take === 0 || home ? -1e4 : REAPER.pace * (turn - REAPER.meet);
+    const met = REAPER.pace * (turn - REAPER.meet);
+    u.uCross.value = home || closed ? -1e4 : take === 0 ? S - 10 : met;
     if (combine && !home) {
-      combine.position.set(REAPER.x, .015, u.uCross.value);
-      combine.visible = take !== 0 && combine.position.z < 90;
+      combine.position.set(REAPER.x, .015, met);
+      combine.visible = take !== 0 && !closed && met < 90;
       // its wheels roll the ground it covers, and the reel sweeps the crop in a little faster than it drives
       const gone = turn * (REAPER.pace - 1);
       for (const [o, r] of reaper.wheels) o.rotation.x = gone / r;
@@ -910,7 +917,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       drone.position.set(lerp(lerp(-13.5, -9.5, s), -5.5, narrow) + .5*Math.sin(t*.4), 5.2 + .3*Math.sin(t*.57), lerp(lerp(14, 16.5, s), 5, narrow) + .6*Math.sin(t*.33)); // low on the left, level with the truck
       drone.rotation.set(-.02, .06*Math.sin(t*.5), .10*Math.sin(t*.48+1), "YXZ");
     }
-    const over = window4(p,.727,.75,.775,.81);
+    const over = p < OVERHEAD ? 0 : window4(p,.72,.73,.775,.81);
     if (over > 0) {
       const s = ramp(p, .74, .78);
       drone.position.lerp(warm.set(truck.position.x + 9.4 - 1.2*s, 5.2, lerp(5.5, -4.5, s)), over);
@@ -1367,7 +1374,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
         u.uFwd.value.copy(fwd);
         cam.updateMatrixWorld();
         u.uInvVP.value.multiplyMatrices(cam.matrixWorld, cam.projectionMatrixInverse);
-        field?.cull(cam, u.uS.value, false, u.uRear.value > 0, u.uCross.value);
+        field?.cull(cam, u.uS.value, u.uLane.value < .5, u.uRear.value > 0, u.uCross.value);
       } else {
         farmVP.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
         if (!lastFarmVP.equals(farmVP)) {
@@ -1397,7 +1404,7 @@ function farm(canvas: Parameters<ActFactory>[0], tier: Parameters<ActFactory>[1]
       g.uGrain!.value = 0.006;
       if (!home) {
         // flying low and fast behind the truck: the crop near the edges rushes past, the truck stays sharp
-        g.uStreak!.value = view === LEAVING && p > .6 || view === BREACH && (p < .73 || p > .815) ? .042 * u.uWake.value : 0;
+        g.uStreak!.value = view === LEAVING && p > .6 || view === WAKE || view === BREACH && p > .815 ? .042 * u.uWake.value : 0;
         g.uOcclude!.value = .85;
         g.uBounce!.value = .35;
         u.uClear.value = ramp(p, .85, .92);
