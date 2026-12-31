@@ -164,10 +164,10 @@ const OLD_PAINT = /* glsl */ `
   // chalked white under years of brown field dirt. Rain has pulled it into streaks, and the white still reads through it everywhere
   vec3 paint = mix(vec3(.50,.475,.415), vec3(.66,.635,.565), smoothstep(.36, .62, broad));
   float film = clamp(.70 + 2.1 * (.47 - broad) + side * 1.5 * (run - .46) + .5 * (fine - .5), .16, 1.);
-  paint = mix(paint, mix(vec3(.120,.098,.070), vec3(.185,.150,.105), smoothstep(.42, .66, flake)), film * .80) * (.86 + .3 * fine);
+  paint = mix(paint, mix(vec3(.120,.098,.070), vec3(.185,.150,.105), smoothstep(.42, .66, flake)), film * .88) * (.86 + .3 * fine);
   // wear starts at the sills, the wheel arches and the edges of the bed and bonnet
   float arch = smoothstep(.36, .0, abs(length(vec2(abs(vAt.z) - 1.86, vAt.y - .46)) - .56)), wear = flake + .22 * (fine - .5) + .13 * low + .10 * arch * side + .035 * (1. - side);
-  float peel = smoothstep(.595, .665, wear), rust = smoothstep(.552, .61, wear + .12 * (fine - .5)), lip = smoothstep(.515, .540, wear) * (1. - peel);
+  float peel = smoothstep(.582, .650, wear), rust = smoothstep(.540, .60, wear + .12 * (fine - .5)), lip = smoothstep(.503, .528, wear) * (1. - peel);
   float below = side * smoothstep(.40, .62, run); if (below > .004) below *= smoothstep(.53, .64, grime((vAt + vec3(0., .16, 0.)) * 4.3 + 9., face) + .13 * low);
   vec3 steel = mix(vec3(.175,.128,.100), vec3(.105,.082,.070), fine), oxide = mix(vec3(.125,.044,.018), vec3(.33,.135,.045), smoothstep(.3, .7, fine));
   paint = mix(paint, vec3(.66,.64,.58), lip * .45); // the lifted rim still shows clean white
@@ -177,12 +177,12 @@ const OLD_PAINT = /* glsl */ `
   paint = mix(paint, oxide * 1.1, below * .8);
   // It left the factory white. Soot and soil have greyed it unevenly, and where hands, rain and corn
   // have rubbed the film thin the old white shows, yellowed and never clean.
-  float rubbed = smoothstep(.42, .60, broad * .50 + flake * .34 + fine * .16);
-  paint = mix(paint, vec3(.165,.150,.128), mix(.52, .16, rubbed));
-  paint = mix(paint, vec3(.60,.570,.490) * (.80 + .28 * fine), rubbed * .36);
+  float rubbed = smoothstep(.465, .60, broad * .50 + flake * .34 + fine * .16);
+  paint = mix(paint, vec3(.098,.084,.066), mix(.72, .12, rubbed));
+  paint = mix(paint, vec3(.60,.570,.490) * (.80 + .28 * fine), rubbed * .46);
   paint *= vec3(.90, .765, .63); // the open sky fills every shaded side with blue; aged paint is yellower than that
   paint = mix(paint, mix(steel, oxide, rust), peel);
-  float dust = clamp(.21 + low * (.70 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
+  float dust = clamp(.13 + low * (.70 + .9 * broad) + .55 * smoothstep(.45, 1., face.y) * smoothstep(.36, .62, flake + .2 * fine), 0., .85);
   diffuseColor.rgb = mix(paint, vec3(.290,.212,.132), dust * .9);
   roughnessFactor = mix(mix(.62, .9, film), .96, max(dust, peel)); metalnessFactor = 0.; // bare spots are primer and rust, never mirrors
   normal = rough3(normal, .0011 * lip - .0014 * peel + .0009 * rust * fine);`;
